@@ -35,6 +35,8 @@ Se o teclado não tem a tecla Menu, os atalhos com Windows deixam de existir. Pa
 | clique em CPU ou memória | gráfico |
 | clique no volume | saída de som e volume por app |
 | botão direito no volume | mudo |
+| setinha da bandeja | programas em segundo plano |
+| Alt + clique num ícone da bandeja | fixa o ícone na barra, ou solta |
 
 Na busca: `=` conta, `/` arquivo, `@` configuração do Windows, `>` comando do sistema, `?` pesquisa no Google.
 

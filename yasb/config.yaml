@@ -30,7 +30,7 @@ bars:
     widgets:
       left: ["busca", "apps"]
       center: ["relogio"]
-      right: ["musica", "cpu", "memoria", "volume", "bateria", "energia"]
+      right: ["musica", "cpu", "memoria", "bandeja", "volume", "bateria", "energia"]
 
 widgets:
   busca:
@@ -146,6 +146,23 @@ widgets:
       callbacks:
         on_left: "toggle_menu"
         on_right: "toggle_label"
+
+  # Ícones dos programas em segundo plano. Alt + clique fixa ou solta um ícone.
+  bandeja:
+    type: "yasb.systray.SystrayWidget"
+    options:
+      class_name: "systray"
+      label_collapsed: "\ue70d"
+      label_expanded: "\ue70e"
+      label_position: "left"
+      icon_size: 18
+      pin_click_modifier: "alt"
+      show_in_popup: true
+      icons_per_row: 5
+      popup: {blur: true, round_corners: true, border_color: "None", alignment: "right", direction: "down"}
+      tooltip: true
+      # false = só escuta os avisos da bandeja, sem injetar nada no Explorer.
+      use_hook: false
 
   volume:
     type: "yasb.volume.VolumeWidget"

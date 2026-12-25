@@ -1005,6 +1005,60 @@
 .media-menu .app-volume-container .unmute-button {
     color: #a0a0a0;
 }
+/* System Tray */
+.systray {
+    padding-right: 2px;
+}
+.systray:hover {
+    background-color: var(--yasb-white-alpha-08);
+}
+.systray .button {
+    border-radius: 4px;
+    padding: 2px;
+    background: transparent;
+    border: none;
+    outline: none;
+}
+.systray .button:hover {
+    background: var(--yasb-white-alpha-20);
+}
+.systray .button.drag-over {
+    background: var(--yasb-white-alpha-40);
+}
+.systray .pinned-container.drop-target {
+    background: var(--yasb-white-alpha-10);
+}
+.systray .unpinned-visibility-btn {
+    border-radius: 4px;
+    height: 20px;
+    width: 16px;
+    border: none;
+    outline: none;
+    padding-right: 0;
+    font-family: var(--icons-font);
+}
+.systray .unpinned-visibility-btn:checked {
+    background: transparent;
+}
+.systray-popup .button.drag-over {
+    background-color: var(--yasb-white-alpha-20);
+}
+.systray .pinned-container.pinned-container.drop-target {
+    background-color: var(--yasb-white-alpha-10);
+}
+.systray-popup {
+    background-color: var(--yasb-popup-bg);
+    padding: 4px;
+}
+.systray-popup .button {
+    padding: 10px;
+    margin: 0;
+    border: 0;
+    border-radius: 6px;
+}
+.systray-popup .button:hover {
+    background-color: var(--yasb-white-alpha-05);
+}
 /* ================= Ilhas de vidro ================= */
 .yasb-bar {
     background-color: transparent;
@@ -1081,3 +1135,9 @@
 }
 .media-widget .btn:hover { color: #ffffff; }
 .media-widget .btn.disabled { color: rgba(255, 255, 255, 0.25); }
+
+/* Bandeja */
+.systray { padding: 0 8px; }
+.systray:hover { background-color: var(--ilha); }
+.systray .button { padding: 3px; margin: 0 1px; border-radius: 6px; }
+.systray .unpinned-visibility-btn { font-size: 11px; color: var(--yasb-accent); background: transparent; }
