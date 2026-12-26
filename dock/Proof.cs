@@ -63,7 +63,7 @@ static class Proof
             var c = Clips.Recent.First(x => x.Text == "liberado"); Clips.Toggle(c); c.Name = "chave pix"; Is("fixar tira dos recentes", (Clips.Fixed.Count, Has("liberado")), (1, false));
             for (int i = 0; i < 80; i++) Clips.Add("n" + i); Is("limite de textos", Clips.Recent.Count(x => x.Text != null), 60);
             var s = new Search(new Apps(true).Index); s.SetText("pix"); Is("busca acha o texto pronto", s.Titles[0], "chave pix");
-            foreach (var q in new[] { "metade", "janela", "copiados", "texto", "dormir", "prateleira" }) { s.SetText(q); Is($"busca \"{q}\" acha a ferramenta", s.Titles.Any(t => Tools.All.Any(a => a.name == t)), true); }
+            foreach (var q in new[] { "metade", "janela", "copiados", "texto", "prateleira" }) { s.SetText(q); Is($"busca \"{q}\" acha a ferramenta", s.Titles.Any(t => Tools.All.Any(a => a.name == t)), true); }
             foreach (var q in new[] { "SENHA", "FALSA" }) { s.SetText(q); Is($"busca \"{q}\" não acha senha", s.Titles.Any(t => t.Contains("FALSA-")), false); }
         });
         Try("leitor", () =>
@@ -72,7 +72,6 @@ static class Proof
             Is("lê texto pequeno em português", r != null && r.Contains("15h30") && r.Contains("78451") && r.Contains("Reunião"), true);
             var v = new GrabView(Page("abc")); Draw(v, 400, 1, 200); v.Select(new Rect(10, 10, 100, 50)); Is("recorte segue a escala", v.Part() != null, true); v.Select(new Rect(10, 10, 1, 1)); Is("clique sem arrastar não lê nada", v.Part() == null, true);
         });
-        Try("dormir", () => { Awake.On = true; bool a = Awake.On; Awake.On = false; Is("não dormir liga e desliga", (a, Awake.On), (true, false)); });
         Try("encaixe", () =>
         {
             var w = new Window { Width = 600, Height = 400, Left = 100, Top = 100, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual }; w.Show(); Pump(200);
@@ -131,7 +130,7 @@ static class Proof
         var s1 = new Search(new Apps(true).Index); s1.SetText("pix"); var s2 = new Search(new Apps(true).Index); s2.SetText("janela"); var a = Card(s1); var b = Card(s2);
         Save("2-busca.png", 720, a.Height + b.Height + 10, (a, N, 5), (b, N, a.Height - 5));
 
-        Media.Start(); Pump(1500); Awake.On = true;
+        Media.Start(); Pump(1500);
         string demo = Path.Combine(dir, "demo"); Directory.CreateDirectory(demo); string pdf = Path.Combine(demo, "Contrato.pdf"), txt = Path.Combine(demo, "roteiro.txt"), png = Path.Combine(demo, "capa.png");
         File.WriteAllText(pdf, "x"); File.WriteAllText(txt, "Cena 1"); using (var f = File.Create(png)) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(wall)); e.Save(f); }
         Shelf.Add(new[] { pdf, txt, png });

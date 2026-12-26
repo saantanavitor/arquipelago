@@ -90,7 +90,7 @@ static class Games
 /// <summary>O que os modos lembram entre uma vez e outra, em modos.json.</summary>
 static class Memory
 {
-    sealed class Data { public string Output { get; set; } public Dictionary<string, long> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase); }
+    sealed class Data { public Dictionary<string, long> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase); }
     static readonly string FilePath = Path.Combine(Apps.Dir, "modos.json");
     /// <summary>Nos testes nada é gravado.</summary>
     public static bool ReadOnly;
@@ -99,8 +99,6 @@ static class Memory
     static void Save() { if (ReadOnly) return; try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(FilePath, JsonSerializer.Serialize(D)); } catch { } }
     public static long Played(string folder) => D.Games.GetValueOrDefault(folder);
     public static void Play(string folder) { D.Games[folder] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(); Save(); }
-    /// <summary>Saída de som escolhida no modo Jogo.</summary>
-    public static string Output { get => D.Output; set { D.Output = value; Save(); } }
 }
 
 enum Mode { Livre, Jogo }
@@ -113,17 +111,12 @@ sealed class Modes
     public string Exe { get; private set; }
     public DateTime Since { get; private set; }
     public event Action Changed;
-    /// <summary>Um jogo começou (verdadeiro) ou terminou (falso).</summary>
-    public event Action<bool> Session;
     Mode before; DateTime? missing;
     // Iniciadores fecham e abrem outra janela: espera um pouco antes de dar o jogo por encerrado.
     static readonly TimeSpan Grace = TimeSpan.FromSeconds(8);
 
     /// <summary>Escolha feita à mão: vale até o próximo jogo abrir ou este fechar.</summary>
     public void Choose(Mode m) { if (Now == m) return; Now = m; if (Playing == null) before = m; Changed?.Invoke(); }
-
-    /// <summary>Encerra na hora: o programa vai fechar ou o painel foi desligado.</summary>
-    public void Stop() { if (Playing == null) return; missing = DateTime.MinValue; See(null, null, DateTime.UtcNow); }
 
     public void See(Game g, string exe, DateTime now)
     {
@@ -135,7 +128,6 @@ sealed class Modes
             bool first = Playing == null;
             if (first) before = Now;
             Playing = g; Exe = exe; Since = now; Now = Mode.Jogo;
-            if (first) Session?.Invoke(true);
             Changed?.Invoke();
         }
         else if (Playing != null)
@@ -143,30 +135,7 @@ sealed class Modes
             missing ??= now;
             if (now - missing < Grace) return;
             Playing = null; Exe = null; missing = null; Now = before;
-            Session?.Invoke(false); Changed?.Invoke();
-        }
-    }
-}
-
-/// <summary>O que muda no PC durante um jogo: não dorme e o som sai por onde você escolheu. Depois volta como estava.</summary>
-static class Session
-{
-    static bool woke; static string outBefore, outSet;
-    public static void Run(bool start)
-    {
-        if (start)
-        {
-            woke = !Awake.On; if (woke) Awake.On = true;
-            var all = Sound.Outputs(); string now = all.FirstOrDefault(o => o.InUse)?.Id;
-            if (Memory.Output is { } want && want != now && all.Any(o => o.Id == want)) { outBefore = now; outSet = want; Sound.Choose(want); }
-        }
-        else
-        {
-            if (woke && Awake.On) Awake.On = false; woke = false;
-            // Se você trocou a saída durante o jogo, a sua escolha fica.
-            var all = Sound.Outputs();
-            if (outBefore != null && all.FirstOrDefault(o => o.InUse)?.Id == outSet && all.Any(o => o.Id == outBefore)) Sound.Choose(outBefore);
-            outBefore = outSet = null;
+            Changed?.Invoke();
         }
     }
 }

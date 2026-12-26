@@ -57,6 +57,16 @@ As janelas maximizadas terminam em cima das ilhas, e o fundo atrás delas escure
 
 A bateria só aparece em notebook.
 
+## Painel lateral
+
+Na busca, digite "painel" e escolha **Painel lateral ou barra**. A barra do monitor principal fica só com os apps, e o resto vai para um painel na lateral da tela mais larga: relógio, saídas de som, volume por programa, música e ícones da bandeja.
+
+Quando um jogo abre, o painel entra sozinho no **modo Jogo**: mostra o tempo de jogo, os volumes do jogo e da conversa e os seus outros jogos. Se o jogo abrir na tela do painel, ele vai para a outra. O programa só vê qual executável está aberto; não toca no jogo.
+
+## Teclado só em ABNT2 (opcional)
+
+`windows\teclado-abnt2.cmd` tira os outros teclados da sua conta e da tela de entrada, para o Windows não trocar sozinho para o internacional. Se algum programa devolver outro teclado, o Arquipélago o tira de novo.
+
 ## Ferramentas
 
 | Atalho | |
@@ -70,7 +80,6 @@ A bateria só aparece em notebook.
 Sem atalho:
 
 - **Prateleira:** solte arquivos nas ilhas para guardá-los por um instante e arraste para onde quiser.
-- **Não dormir:** no painel do som, impede o PC e a tela de dormirem até você desligar.
 - **Volume por programa:** também no painel do som.
 - **Terços de tela:** pela busca, digite "terço".
 

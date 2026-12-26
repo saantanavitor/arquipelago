@@ -19,7 +19,6 @@ sealed class BarView : Grid
     static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-BR");
     readonly TextBlock clock = Look.Label("", 13), date = Look.Label("", 13, false), volIcon = Look.Glyph("\uE995", 15), bat = Look.Label("", 12.5, false), batIcon = Look.Glyph("\uE83F", 16);
     readonly TextBlock shelfCount = Look.Label("", 13);
-    readonly Border awake;
     readonly StackPanel pinned = Look.Row(), others = Look.Row();
     readonly UIElement battery;
     readonly IntPtr monitor;
@@ -34,7 +33,8 @@ sealed class BarView : Grid
     public Action<Panel, FrameworkElement> OpenPanel = (_, _) => { };
     public static Action Search = () => { };
 
-    public BarView(double width, BitmapSource frost, IntPtr monitor, Apps apps)
+    /// <param name="only">Só os apps: o resto está no painel lateral.</param>
+    public BarView(double width, BitmapSource frost, IntPtr monitor, Apps apps, bool only = false)
     {
         this.monitor = monitor;
         Width = width; Height = H; Background = null;
@@ -49,7 +49,6 @@ sealed class BarView : Grid
         vb.MouseRightButtonUp += (_, _) => { Sound.ToggleMute(); ShowVolume(); };
         vb.MouseWheel += (_, e) => { if (Sound.Read() is { } v) Sound.Set(v.level + (e.Delta > 0 ? 2 : -2)); ShowVolume(); };
 
-        awake = Look.Button(Look.Glyph("\uEC32", 15, Look.Accent), () => Awake.On = false, T(8, 8), 9); awake.ToolTip = "O PC não vai dormir. Clique para desligar";
         Border sb = null;
         shelfCount.Margin = new Thickness(8, 0, 0, 0);
         sb = Look.Button(Look.Row(Look.Glyph("\uE8B7", 15), shelfCount), () => OpenPanel(new ShelfPanel(), sb), T(9, 8), 9); sb.ToolTip = "Prateleira de arquivos";
@@ -57,21 +56,20 @@ sealed class BarView : Grid
         Row = new AppRow(apps);
         var middle = Make(Row, T(5, 0)); middle.HorizontalAlignment = HorizontalAlignment.Center;
         var programs = Make(others, T(7, 0));
-        var end = Make(Look.Row(pinned, awake, vb, cb), T(5, 0)); end.Margin = new Thickness(8, 0, 0, 0);
+        var end = Make(Look.Row(pinned, vb, cb), T(5, 0)); end.Margin = new Thickness(8, 0, 0, 0);
         var shelf = Make(sb, T(5, 0)); shelf.Margin = new Thickness(0, 0, 8, 0);
         islands = new[] { middle, programs, end, shelf };
         foreach (var i in islands) Shelf.Accept(i);
         var right = Look.Row(shelf, programs, end);
         right.HorizontalAlignment = HorizontalAlignment.Right; right.Margin = new Thickness(0, 0, 10, 0);
-        Children.Add(ground); Children.Add(middle); Children.Add(right);
+        Children.Add(ground); Children.Add(middle); if (!only) Children.Add(right);
         LayoutUpdated += (_, _) => Report(others.Children.Cast<Border>().Concat(pinned.Children.Cast<Border>()), monitor, this);
         ShowClock(); ShowBattery(); ShowVolume(); ShowTray(); ShowTools();
     }
 
-    /// <summary>A prateleira só aparece com arquivos nela, e a xícara só com o "não dormir" ligado.</summary>
+    /// <summary>A prateleira só aparece com arquivos nela.</summary>
     public void ShowTools()
     {
-        awake.Visibility = Awake.On ? Visibility.Visible : Visibility.Collapsed;
         islands[3].Visibility = Shelf.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         shelfCount.Text = Shelf.Files.Count.ToString();
     }
@@ -111,10 +109,10 @@ sealed class BarView : Grid
         islands[1].Visibility = others.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    public static void Fill(System.Windows.Controls.Panel row, List<TrayIcon> on)
+    public static void Fill(System.Windows.Controls.Panel row, List<TrayIcon> on, double size = 18, double pad = 6)
     {
         while (row.Children.Count > on.Count) row.Children.RemoveAt(row.Children.Count - 1);
-        while (row.Children.Count < on.Count) row.Children.Add(TrayButton.New());
+        while (row.Children.Count < on.Count) row.Children.Add(TrayButton.New(size, pad));
         for (int i = 0; i < on.Count; i++) TrayButton.Fill((Border)row.Children[i], on[i]);
     }
 
@@ -136,11 +134,11 @@ sealed class BarView : Grid
 
 static class TrayButton
 {
-    public static Border New()
+    public static Border New(double size = 18, double pad = 6)
     {
-        var img = new Image { Width = 18, Height = 18 };
+        var img = new Image { Width = size, Height = size };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-        var b = Look.Button(img, null, new Thickness(6, 8, 6, 8), 9);
+        var b = Look.Button(img, null, new Thickness(pad, pad + 2, pad, pad + 2), size > 20 ? 13 : 9);
         ToolTipService.SetInitialShowDelay(b, 350);
         TrayIcon It() => b.Tag as TrayIcon;
         b.MouseLeftButtonDown += (_, e) => { if (Keyboard.Modifiers is not (ModifierKeys.Alt or ModifierKeys.Control) && It() is { } i) Tray.Click(i, false, true, false); };
@@ -215,7 +213,7 @@ sealed class ControlPanel : StackPanel
         OpenMix = () => { Mix(mix); Toggle(mix, mixTurn); };
         Children.Add(Card(sound));
 
-        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Margin = new Thickness(-3, 0, -3, 10) };
+        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(-3, 0, -3, 10) };
         Border Tile(string icon, string text, Action go)
         {
             var l = Look.Label(text, 11, false); l.HorizontalAlignment = HorizontalAlignment.Center; l.Margin = new Thickness(0, 7, 0, 0);
@@ -223,9 +221,6 @@ sealed class ControlPanel : StackPanel
             var b = new Border { CornerRadius = new CornerRadius(14), Background = Look.B(255, 255, 255, 16), Margin = new Thickness(3, 0, 3, 0), Child = Look.Button(s, go, new Thickness(2, 11, 2, 10), 14) };
             tiles.Children.Add(b); return b;
         }
-        Border stay = null;
-        void Lit() => stay.Background = Awake.On ? Look.B(116, 126, 255, 150) : Look.B(255, 255, 255, 16);
-        stay = Tile("\uEC32", "Não dormir", () => { Awake.On = !Awake.On; Lit(); }); Lit();
         void Open(Panel p) { Panel.ShutAll(); Tools.Center(p); }
         Tile("\uE8C8", "Copiados", () => Open(new ClipsPanel()));
         Tile("\uE8C6", "Ler da tela", Grab.Start);
@@ -340,11 +335,11 @@ sealed class BarWindow : Docked
     protected override int Thick => (int)Math.Round(BarView.H * scale);
     public override AppRow Row => View.Row;
 
-    public BarWindow(IntPtr monitor, Native.RECT mon, double scale, Apps apps, int offset) : base(monitor, mon, scale, offset)
+    public BarWindow(IntPtr monitor, Native.RECT mon, double scale, Apps apps, int offset, bool only = false) : base(monitor, mon, scale, offset)
     {
         Title = "Arquipelago barra";
         Left = mon.Left / scale; Top = (mon.Bottom - Thick + offset) / scale; Width = mon.Width / scale; Height = BarView.H;
-        Content = View = new BarView(Width, Glass.Frost(Glass.Wallpaper(mon), Thick), monitor, apps)
+        Content = View = new BarView(Width, Glass.Frost(Glass.Wallpaper(mon), Thick), monitor, apps, only)
         { OpenPanel = (p, from) => { double x = from.TranslatePoint(new Point(from.ActualWidth / 2, 0), this).X; p.OpenUp(Left + x, Top, Left, Left + Width); } };
         View.Row.Place = (Left, Top, Width, scale);
     }

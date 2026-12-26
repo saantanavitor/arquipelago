@@ -50,13 +50,14 @@ abstract class Docked : Window
         Taskbar.Release(hwnd); Reserve(); Tray.Ask();
     }
 
-    public abstract AppRow Row { get; }
+    /// <summary>Os apps, quando a janela os mostra.</summary>
+    public virtual AppRow Row => null;
     public virtual void Update(List<DockApp> list, IntPtr front, List<IntPtr> order)
     {
-        Row.Update(list, front);
+        Row?.Update(list, front);
         // Vale a janela que está por cima neste monitor, mesmo que você esteja usando o outro.
         var top = order.FirstOrDefault(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor);
-        bool full = Row.Full = FullScreen(front) || FullScreen(top);
+        bool full = FullScreen(front) || FullScreen(top); if (Row != null) Row.Full = full;
         // Compara com o estado real da janela: seja qual for o motivo de ela ter sumido, ela volta.
         if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8);
         Watch();

@@ -14,7 +14,6 @@ static class Tools
     {
         ("Copiados", "O que você copiou · Ctrl + Alt + V", "\uE8C8", () => Center(new ClipsPanel())),
         ("Copiar texto da tela", "Selecione um pedaço da tela · Ctrl + Alt + T", "\uE8C6", Grab.Start),
-        ("Não deixar o PC dormir", "Liga ou desliga", "\uEC32", () => { Awake.On = !Awake.On; Toast.Say(Awake.On ? "O PC não vai dormir" : "O PC volta a dormir sozinho", "\uEC32"); }),
         ("Prateleira de arquivos", "Arquivos que você soltou nas ilhas", "\uE8B7", () => Center(new ShelfPanel())),
         ("Painel lateral ou barra", "Troca a barra de baixo pelo painel, ou volta", "\uE90C", () => SideWindow.On = !SideWindow.On),
         ("Janela: metade esquerda", "Ctrl + Alt + ←", "snap:0:0.5", () => Snap.Do(Snap.Last, "esquerda", .5)),
@@ -66,15 +65,6 @@ static class Prefs
     static Dictionary<string, bool> All { get { if (all == null) { try { all = JsonSerializer.Deserialize<Dictionary<string, bool>>(File.ReadAllText(FilePath)); } catch { } all ??= new(); } return all; } }
     public static bool Get(string k) => All.GetValueOrDefault(k);
     public static void Set(string k, bool v) { All[k] = v; try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(FilePath, JsonSerializer.Serialize(All)); } catch { } }
-}
-
-/// <summary>Impede o PC e a tela de dormirem. Vale até desligar o botão ou fechar o programa.</summary>
-static class Awake
-{
-    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint s);
-    static bool on;
-    public static event Action Changed;
-    public static bool On { get => on; set { on = value; SetThreadExecutionState(0x80000000 | (on ? 3u : 0)); Changed?.Invoke(); } }
 }
 
 /// <summary>Aviso curto acima das ilhas. Não pega o foco nem o mouse.</summary>
