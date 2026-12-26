@@ -32,7 +32,7 @@ static class Program
         // --teste --painel arquivo: anota no arquivo cada mudança de modo e de monitor.
         string diary = test && Array.IndexOf(args, "--painel") is var at && at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
         if (diary != null) SideWindow.Force = Memory.ReadOnly = true;
-        Projects.ReadOnly = Deals.Off = test; Harness(apps);
+        Projects.ReadOnly = test; Harness(apps);
         var modes = new Modes(); IntPtr gameAt = IntPtr.Zero;
         // O modo Trabalho continua ligado de um dia para o outro.
         if (!test) { if (Prefs.Get("trabalho")) modes.Choose(Mode.Trabalho); modes.Changed += () => { bool w = modes.Now == Mode.Trabalho; if (modes.Playing == null && Prefs.Get("trabalho") != w) Prefs.Set("trabalho", w); }; }
@@ -197,12 +197,6 @@ static class Program
         }
         var v = new SideView(r.Width, r.Height, Glass.Frost(wall, r.Height), m.h, modes);
         v.ShowSound(Sound.Read(), Sound.Apps(), Sound.Outputs()); v.ShowClock(true); v.ShowMedia();
-        if (args.FirstOrDefault(a => a.EndsWith(".json")) is { } shop)
-        {
-            modes.Choose(Mode.Jogo); var list = Deals.Read(File.ReadAllText(shop), _ => false); using var web = new System.Net.Http.HttpClient();
-            foreach (var x in list) try { var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.StreamSource = new MemoryStream(Task.Run(() => web.GetByteArrayAsync(x.Picture)).Result); b.EndInit(); x.Image = b; } catch { }
-            Deals.Set(list); v.ShowMode(); v.ShowDeals();
-        }
         var img = Draw(v, SideView.Wide, r.Height);
         var d = new DrawingVisual(); using (var c = d.RenderOpen()) { c.DrawImage(wall, new Rect(0, 0, r.Width, r.Height)); c.DrawImage(img, new Rect(0, 0, img.PixelWidth, img.PixelHeight)); }
         var o = new RenderTargetBitmap(r.Width, r.Height, 96, 96, PixelFormats.Pbgra32); o.Render(d);
@@ -292,7 +286,7 @@ static class Program
         // Painel de verdade na área oculta.
         var pm = new Modes(); var sw = new SideWindow(scr.h, sr, 1, pm, 1); sw.Show(); Pump(300); var sh = new System.Windows.Interop.WindowInteropHelper(sw).Handle;
         int Width_() { Native.GetWindowRect(sh, out var x); return x.Width; } int open = Width_();
-        Is("Livre não mostra jogos", sw.View.ListShown, null); pm.See(ga, @"X:\Games\A\a.exe", DateTime.UtcNow); Pump(100); Is("com jogo aberto, mostra os outros e nenhuma promoção", (sw.View.ListShown, sw.View.DealsShown), ("Outros jogos", 0));
+        Is("Livre não mostra jogos", sw.View.ListShown, null); pm.See(ga, @"X:\Games\A\a.exe", DateTime.UtcNow); Pump(100); Is("com jogo aberto, mostra os outros", sw.View.ListShown, "Outros jogos");
         Sound.App Ap(string p, string n) => new(p, n, 50, false);
         sw.View.ShowSound((40, false), new() { Ap("", "Sons do Windows"), Ap(@"C:\b\brave.exe", "Brave"), Ap(@"C:\d\Discord.exe", "Discord"), Ap(@"X:\Games\A\bin\a.exe", "a"), Ap(@"C:\z\z.exe", "Z") }, new());
         Is("volumes: geral, jogo, conversa, outro", string.Join(" ", sw.View.VolumeKeys.Select(k => Path.GetFileName(k))), "geral a.exe Discord.exe brave.exe");
@@ -301,7 +295,7 @@ static class Program
         Pump(300); Is($"tudo cheio cabe em 1080 (pede {sw.View.Needs:0})", sw.View.Needs <= 1080, true); Shelf.Clear();
         Tray.Icons.RemoveAll(i => i.Right); sw.View.ShowTray(); sw.View.ShowSound((40, false), new(), new() { new("1", "Fones", true), new("2", "Caixa", false) }); Is("sem o TrocaFone: um botão por saída", sw.View.PhonesShown, 2);
         // Modo Trabalho: projetos no Claude e no DeepSeek.
-        Projects.ReadOnly = Clips.ReadOnly = Deals.Off = true; Harness(live); pm.Choose(Mode.Trabalho); Pump(50); Is("sem projeto, explica o que fazer", (sw.View.ProjectsShown, Projects.All.Count), (1, 0));
+        Projects.ReadOnly = Clips.ReadOnly = true; Harness(live); pm.Choose(Mode.Trabalho); Pump(50); Is("sem projeto, explica o que fazer", (sw.View.ProjectsShown, Projects.All.Count), (1, 0));
         string tmp = Path.Combine(Path.GetTempPath(), "arquipelago-teste-" + Guid.NewGuid().ToString("N")); string A_(string n) { var d = Path.Combine(tmp, n); Directory.CreateDirectory(d); return d; }
         Directory.CreateDirectory(Path.Combine(A_("com git"), ".git")); File.WriteAllText(Path.Combine(A_("com claude"), "CLAUDE.md"), ""); A_("fotos"); Is("acha as pastas de projeto e ignora as outras", string.Join(",", Projects.Found(tmp).Select(Path.GetFileName).Order()), "com claude,com git");
         var p1 = Projects.Add(A_("Olá & cia #1")); var p2 = Projects.Add(A_("Segundo") + "\\"); Projects.Add(p2.Folder.ToUpperInvariant()); Pump(50); Is("mesma pasta não entra duas vezes", (Projects.All.Count, sw.View.ProjectsShown, p2.Name, p1.Slot != p2.Slot), (2, 2, "Segundo", true));
@@ -323,12 +317,10 @@ static class Program
         Is("mostra três copiados e o \"ver todos\"", sw.View.ClipsShown, 4); Is($"Trabalho cheio cabe em 1080 (pede {sw.View.Needs:0})", sw.View.Needs <= 1080, true);
         Projects.Remove(p1); Is("tirar da lista não apaga a pasta", (Projects.All.Contains(p1), Directory.Exists(p1.Folder)), (false, true));
         var name_ = new RenamePanel(p2); name_.Open(960, 40, 0, 1920); Pump(200); Is("janela de trocar o nome abre", name_.IsVisible, true); name_.Shut();
-        // Promoções: a resposta da loja, com repetida, pacote, sem desconto, já instalada e imagem de fora.
-        string It(int id, int off, int type = 0, string host = "shared.akamai.steamstatic.com") => $"{{\"id\":{id},\"type\":{type},\"name\":\"J{id}\",\"discount_percent\":{off},\"original_price\":29990,\"final_price\":7497,\"currency\":\"BRL\",\"small_capsule_image\":\"https://{host}/a.jpg\"}}";
-        var sale = Deals.Read("{\"specials\":{\"items\":[" + string.Join(",", It(1, 75), It(1, 75), It(2, 50, 1), It(3, 0), It(4, 30), It(5, 20, 0, "x.com"), "{\"id\":9}", It(6, 10), It(7, 10), It(8, 10), It(10, 10)) + "]}}", id => id == 4);
-        Is("promoções lidas certo", (string.Join(",", sale.Select(x => x.Id)), sale[0].Price, sale[0].Was, sale[1].Picture), ("1,5,6,7,8,10", "R$ 74,97", "R$ 299,90", (string)null));
-        pm.See(null, null, DateTime.UtcNow.AddHours(5)); pm.See(null, null, DateTime.UtcNow.AddHours(6)); pm.Choose(Mode.Jogo); Deals.Set(sale); sw.View.ShowSound((50, false), new() { new Sound.App(@"C:\a\um.exe", "um", 50, false), new Sound.App(@"C:\a\dois.exe", "dois", 50, false) }, new()); Pump(200); Is($"modo Jogo com jogos ({sw.View.GamesShown}) e promoções ({sw.View.DealsShown}) cabe em 1080 (pede {sw.View.Needs:0})", (sw.View.DealsShown >= 5, sw.View.Needs <= 1080), (true, true));
-        Shelf.Clear(); pm.Choose(Mode.Livre); Is("promoções só no modo Jogo", sw.View.DealsShown, 0); try { Directory.Delete(tmp, true); } catch { }
+        // Copiados nas três abas, com tudo cheio.
+        void Full(Mode m, string name) { pm.Choose(m); sw.View.ShowSound((50, false), new() { new Sound.App(@"C:\a\um.exe", "um", 50, false), new Sound.App(@"C:\a\dois.exe", "dois", 50, false), new Sound.App(@"C:\a\tres.exe", "tres", 50, false) }, new()); Pump(200); Is($"{name}: copiados à vista e tudo cabe em 1080 (pede {sw.View.Needs:0})", (sw.View.ClipsShown, sw.View.Needs <= 1080), (4, true)); }
+        Full(Mode.Jogo, "Jogo com jogo aberto"); pm.See(null, null, DateTime.UtcNow.AddHours(5)); pm.See(null, null, DateTime.UtcNow.AddHours(6)); Full(Mode.Jogo, "Jogo sem jogo aberto"); Full(Mode.Livre, "Livre");
+        Clips.Add("copiado agora"); sw.View.ShowClips(); Is("copiou no Livre: aparece na hora", sw.View.FirstClip, "copiado agora"); Shelf.Clear(); try { Directory.Delete(tmp, true); } catch { }
         // A dock do monitor principal só tem os apps.
         var dk = new BarView(1000, Glass.Frost(Glass.Wallpaper(sr), 50), scr.h, live, true); Is("dock sem relógio nem bandeja", dk.Children.Count, 2);
         // Teclado: só o ABNT2 passa.

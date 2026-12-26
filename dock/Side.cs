@@ -45,8 +45,8 @@ sealed class SideView : Grid
     readonly ImageBrush frost;
     readonly TextBlock clock = Look.Label("", 62), date = Look.Label("", 15, false, Look.Dim), battery = Look.Label("", 15, false, Look.Dim);
     readonly TextBlock title = Look.Label("", 16.5), artist = Look.Label("", 14, false, Look.Dim), play = Look.Glyph("\uE768", 20), outName = Look.Label("", 14, true, Look.Dim), shelf = Look.Label("", 15.5);
-    readonly Border musicCard, listCard, shelfRow, trayCard, volumeCard, projectCard, clipCard, dealCard;
-    readonly StackPanel projects = new(), clips = new(), deals = new(); readonly ScrollViewer scroll; readonly double high;
+    readonly Border musicCard, listCard, shelfRow, trayCard, volumeCard, projectCard, clipCard;
+    readonly StackPanel projects = new(), clips = new(); readonly ScrollViewer scroll;
     /// <summary>Um botão por aparelho de som: os ícones do TrocaFone ou, sem ele, as saídas do Windows.</summary>
     readonly WrapPanel phones = new() { Margin = new Thickness(-7, 0, 0, -3) };
     readonly StackPanel volumes = new(); readonly Grid tabs = new(); readonly WrapPanel tray = new() { HorizontalAlignment = HorizontalAlignment.Center };
@@ -72,7 +72,7 @@ sealed class SideView : Grid
 
     public SideView(double monWidth, double height, BitmapSource glass, IntPtr monitor, Modes modes)
     {
-        this.monitor = monitor; this.modes = modes; Height = high = height; Background = null;
+        this.monitor = monitor; this.modes = modes; Height = height; Background = null;
         // O vidro mostra o pedaço do papel de parede que está mesmo atrás do painel.
         frost = new ImageBrush(glass) { ViewportUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill, Viewport = new Rect(-10, -10, monWidth, height) };
 
@@ -96,7 +96,6 @@ sealed class SideView : Grid
         outName.Margin = new Thickness(0, 0, 0, 3); outName.TextTrimming = TextTrimming.CharacterEllipsis;
         shelfRow = Look.Button(Line(Look.Glyph("\uE8B7", 19, Look.Accent), shelf, Look.Label("abrir", 14, false, Look.Dim)), () => OpenPanel(new ShelfPanel(), shelfRow), new Thickness(7, 9, 7, 9), 18); shelfRow.Margin = new Thickness(0, 10, 0, 0);
         listCard = Card(new StackPanel { Children = { listHead, new ScrollViewer { Content = games, MaxHeight = 170, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden } } });
-        deals.Margin = new Thickness(-7, 0, -7, -5); dealCard = Card(deals); dealCard.Visibility = Visibility.Collapsed; listHead.Margin = new Thickness(0, 0, 0, 5);
 
         trayCard = Card(tray); volumeCard = Card(volumes, "Volumes");
 
@@ -105,7 +104,7 @@ sealed class SideView : Grid
         projectCard = Card(new StackPanel { Children = { new ScrollViewer { Content = projects, MaxHeight = 322, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Margin = new Thickness(-7, 0, -7, 0) }, add } }, "Projetos");
         clips.Margin = new Thickness(-7, 0, -7, -4); clipCard = Card(clips, "Últimos copiados");
 
-        var top = new StackPanel { Children = { new Border { CornerRadius = new CornerRadius(16), Background = Look.B(255, 255, 255, 18), Padding = new Thickness(5), Child = tabs }, new Grid { Children = { time, keys } }, Card(new StackPanel { Children = { outName, phones } }), projectCard, clipCard, volumeCard, musicCard, shelfRow, listCard, dealCard } };
+        var top = new StackPanel { Children = { new Border { CornerRadius = new CornerRadius(16), Background = Look.B(255, 255, 255, 18), Padding = new Thickness(5), Child = tabs }, new Grid { Children = { time, keys } }, Card(new StackPanel { Children = { outName, phones } }), projectCard, volumeCard, clipCard, musicCard, shelfRow, listCard } };
         var body = new DockPanel(); DockPanel.SetDock(trayCard, Dock.Bottom); body.Children.Add(trayCard);
         scroll = new ScrollViewer { Content = top, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false }; body.Children.Add(scroll);
 
@@ -133,7 +132,7 @@ sealed class SideView : Grid
     /// <summary>Altura que o conteúdo pede, para conferir se cabe na tela.</summary>
     public double Needs { get { var body = (DockPanel)((Border)full.Children[3]).Child; double sum = 58;
         // Sem isto a medida vem guardada de antes, porque uma mudança lá dentro só sobe na próxima passada da tela.
-        foreach (var inner in new UIElement[] { projects, clips, deals, volumes, games, phones, tray }) for (DependencyObject e = inner; e != null && e != this; e = VisualTreeHelper.GetParent(e) ?? LogicalTreeHelper.GetParent(e)) (e as UIElement)?.InvalidateMeasure();
+        foreach (var inner in new UIElement[] { projects, clips, volumes, games, phones, tray }) for (DependencyObject e = inner; e != null && e != this; e = VisualTreeHelper.GetParent(e) ?? LogicalTreeHelper.GetParent(e)) (e as UIElement)?.InvalidateMeasure();
         foreach (FrameworkElement e in body.Children) { e.Measure(new Size(Wide - 58, double.PositiveInfinity)); sum += e.DesiredSize.Height; } body.InvalidateMeasure(); return sum; } }
     public string ListShown => listCard.Visibility == Visibility.Visible ? listHead.Text : null;
     public int GamesShown => games.Children.Count;
@@ -148,47 +147,19 @@ sealed class SideView : Grid
         }
     }
 
-    public int DealsShown => dealCard.Visibility == Visibility.Visible ? deals.Children.Cast<UIElement>().Count(e => e.Visibility == Visibility.Visible) - 1 : 0;
-    public void ShowDeals()
-    {
-        deals.Children.Clear();
-        var head = Look.Label("Promoções na Steam", 14, true, Look.Dim); head.VerticalAlignment = VerticalAlignment.Center; var line = Line(new Border(), head, Look.Button(Look.Label("ver todas", 13.5, false, Look.Dim), Deals.OpenAll, new Thickness(7, 2, 7, 3), 8)); head.Margin = new Thickness(7, 0, 0, 0); line.Margin = new Thickness(0, -3, 0, 3); deals.Children.Add(line);
-        foreach (var d in Deals.Now.Take(6))
-        {
-            var pic = new Border { Width = 107, Height = 40, CornerRadius = new CornerRadius(7), Background = d.Image == null ? Look.Hover : new ImageBrush(d.Image) { Stretch = Stretch.UniformToFill } }; RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
-            var was = Look.Label(d.Was, 12.5, false, Look.Dim); was.TextDecorations = TextDecorations.Strikethrough; was.Margin = new Thickness(7, 0, 0, 0); was.VerticalAlignment = VerticalAlignment.Center;
-            var name = Look.Label(d.Name, 14); name.TextTrimming = TextTrimming.CharacterEllipsis;
-            var off = new Border { CornerRadius = new CornerRadius(7), Background = Look.B(76, 175, 80, 70), Padding = new Thickness(7, 3, 7, 4), VerticalAlignment = VerticalAlignment.Center, Child = Look.Label($"-{d.Off}%", 13.5, true, Look.B(150, 235, 150)) };
-            var b = Look.Button(Line(pic, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, Look.Row(Look.Label(d.Price, 13.5, false), was) } }, off), () => Deals.Open(d), new Thickness(7, 4, 7, 4), 11); b.ToolTip = d.Name; deals.Children.Add(b);
-        }
-        Trim();
-    }
-
-    /// <summary>Sem jogo aberto, o modo Jogo deixa só o volume geral e mostra quantas promoções couberem sem rolar.</summary>
-    void Trim()
-    {
-        if (dealCard == null) return;
-        bool idle = modes.Now == Mode.Jogo && modes.Playing == null;
-        foreach (var r in volumes.Children.Cast<UIElement>().Skip(1)) r.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
-        dealCard.Visibility = idle && deals.Children.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        if (dealCard.Visibility != Visibility.Visible) return;
-        var rows = deals.Children.Cast<UIElement>().Skip(1).ToList(); foreach (var r in rows) r.Visibility = Visibility.Visible;
-        for (int i = rows.Count - 1; i >= 1 && Needs > high; i--) rows[i].Visibility = Visibility.Collapsed;
-    }
-
     public void ShowMode()
     {
         foreach (Border b in tabs.Children) b.Background = (Mode)b.Tag == modes.Now ? Look.B(116, 126, 255, 215) : Brushes.Transparent;
         bool play = modes.Now == Mode.Jogo, work = modes.Now == Mode.Trabalho;
-        projectCard.Visibility = clipCard.Visibility = work ? Visibility.Visible : Visibility.Collapsed; volumeCard.Visibility = work ? Visibility.Collapsed : Visibility.Visible;
+        projectCard.Visibility = work ? Visibility.Visible : Visibility.Collapsed; volumeCard.Visibility = work ? Visibility.Collapsed : Visibility.Visible;
         ShowProjects(); clipSeen = null; ShowClips();
         Games_(); listHead.Text = modes.Playing == null ? "Seus jogos" : "Outros jogos";
-        listCard.Visibility = play && games.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Trim();
+        listCard.Visibility = play && games.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public int ProjectsShown => projects.Children.Count;
-    public int ClipsShown => clips.Children.Count;
+    public int ClipsShown => clipCard.Visibility == Visibility.Visible ? clips.Children.Count : 0;
+    public string FirstClip => ((clips.Children[0] as Border)?.Child as TextBlock)?.Text;
 
     public void ShowProjects()
     {
@@ -224,7 +195,6 @@ sealed class SideView : Grid
     /// <summary>Os três últimos copiados. As senhas marcadas pelos gerenciadores nunca chegam aqui.</summary>
     public void ShowClips()
     {
-        if (modes.Now != Mode.Trabalho) return;
         var on = Clips.Recent.Take(3).ToList(); string now = string.Join("|", on.Select(c => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(c))); if (now == clipSeen) return; clipSeen = now;
         clips.Children.Clear();
         foreach (var c in on)
@@ -269,8 +239,7 @@ sealed class SideView : Grid
         if (all is { } v) rows["geral"].Show(v.level, v.mute);
         for (int i = 0; i < want.Count; i++) { var r = rows[want[i]]; if (volumes.Children.IndexOf(r) != i) { volumes.Children.Remove(r); volumes.Children.Insert(i, r); } }
         outName.Text = outs.FirstOrDefault(o => o.InUse)?.Name ?? "Sem saída de som"; this.outs = outs;
-        if (!Phones.Any()) ShowOutputs();
-        Trim();
+        if (!Phones.Any()) ShowOutputs();
     }
     List<Sound.Output> outs = new();
     static IEnumerable<TrayIcon> Phones => Tray.Icons.Where(i => i.Right && i.Pinned && !i.Hidden && i.Image != null);
@@ -333,20 +302,19 @@ sealed class SideWindow : Docked
             p.Open(x + p.Width / 2, Top + at.Y - 12, x, mon.Right / scale);
         };
         Fit();
-        modes.Changed += Turn; Media.Changed += Song; Projects.Changed += View.ShowProjects; Deals.Changed += View.ShowDeals; View.ShowDeals();
+        modes.Changed += Turn; Media.Changed += Song; Projects.Changed += View.ShowProjects;
     }
     void Fit() { var s = Spot; Left = s.Left / scale; Top = s.Top / scale; Width = s.Width / scale; Height = s.Height / scale; }
     BitmapSource Frosted() => Glass.Frost(Glass.Wallpaper(mon), mon.Height);
     void Turn() => View.ShowMode();
     void Song() => Dispatcher.BeginInvoke(View.ShowMedia);
-    protected override void Leave() { modes.Changed -= Turn; Media.Changed -= Song; Projects.Changed -= View.ShowProjects; Deals.Changed -= View.ShowDeals; }
+    protected override void Leave() { modes.Changed -= Turn; Media.Changed -= Song; Projects.Changed -= View.ShowProjects; }
 
     public override void Repaint() => View.Frost = Frosted();
     bool busy;
     public override void Pulse(bool slow)
     {
         View.ShowClock(slow); View.ShowClips();
-        if (slow && !folded && modes.Now == Mode.Jogo && modes.Playing == null) Deals.Refresh();
         if (busy || !slow) return;
         busy = true; // a lista de programas com som pode demorar: fora da tela, para nada engasgar
         Task.Run(() => (Sound.Read(), Sound.Apps(), Sound.Outputs())).ContinueWith(t => Dispatcher.BeginInvoke(() => { busy = false; if (t.IsCompletedSuccessfully) View.ShowSound(t.Result.Item1, t.Result.Item2, t.Result.Item3); }));
