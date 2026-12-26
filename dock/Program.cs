@@ -402,6 +402,12 @@ static class Program
         // Menu de um ícone que abriu no monitor vizinho vem para junto do mouse.
         Native.RECT Rc(int l, int tp, int r, int bt) => new() { Left = l, Top = tp, Right = r, Bottom = bt }; var at2 = new Native.POINT { X = 1980, Y = 1023 }; var wide = Rc(1920, 0, 4480, 1080);
         Is("menu no monitor errado volta; no certo, fica", (Tray.Beside(Rc(1673, 897, 1920, 1023), at2, wide), Tray.Beside(Rc(1990, 897, 2237, 1023), at2, wide)), (((int, int)?)(1980, 897), ((int, int)?)null));
+        // Menu de ícone: o da Steam parece janela comum, mas é auxiliar.
+        var mw = new Window { Title = "Menu", Width = 200, Height = 200, WindowStyle = WindowStyle.SingleBorderWindow, ShowActivated = false, ShowInTaskbar = false }; mw.Show(); var mh = new System.Windows.Interop.WindowInteropHelper(mw).Handle; var none = new HashSet<IntPtr>();
+        bool plain = Tray.Opened(mh, none); Native.SetWindowLong(mh, -20, Native.GetWindowLong(mh, -20) | 0x80); Is("menu de ícone: janela comum não, auxiliar sim, a que já estava aberta não", (plain, Tray.Opened(mh, none), Tray.Opened(mh, new() { mh })), (false, true, false)); mw.Close();
+        Is("menu longe do mouse, no mesmo monitor, vem para perto", Tray.Beside(Rc(3346, 986, 3603, 1080), at2, wide), ((int, int)?)(1980, 929));
+        // O que a bandeja responde aos programas.
+        Is("bandeja: aceita quem se registra; pede registro a quem só se atualiza, sem insistir para sempre", string.Join("", new[] { Tray.Answer(1, 1, 0, true), Tray.Answer(1, 1, 1, false), Tray.Answer(2, 1, 1, false), Tray.Answer(2, 1, 0, true), Tray.Answer(2, 1, 1, false), Tray.Answer(3, 1, 1, false), Tray.Answer(3, 1, 1, false), Tray.Answer(3, 1, 1, false), Tray.Answer(3, 1, 1, false) }), "110110001");
         // O GW2 carrega o teclado americano para traduzir as teclas; a trava do ABNT2 não pode tirá-lo.
         var us = LoadKeyboardLayout("00000409", 0x80); for (int i = 0; i < 3; i++) Layouts.Guard(); Is("teclado que um jogo carregou continua valendo", MapVirtualKeyEx(0x11, 1, us), 0x57);
         Is("teclado: os três de antes, só ABNT2, só internacional, vazio", (Layouts.Only(Kb("1=d0010416", "2=00000416", "3=d0020416"), sub), Layouts.Only(Kb("1=d0010416"), sub), Layouts.Only(Kb("1=d0020416"), sub), Layouts.Only(Kb(), sub)), (false, true, false, false));

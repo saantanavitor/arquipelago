@@ -23,9 +23,10 @@ abstract class Docked : Window
             hwnd = new WindowInteropHelper(this).Handle;
             Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x8000000 | 0x80);
             Put();
-            HwndSource.FromHwnd(hwnd).AddHook((IntPtr _, int m, IntPtr _, IntPtr _, ref bool done) => { if (m == 0x21) { done = true; return 3; } return IntPtr.Zero; });
+            HwndSource.FromHwnd(hwnd).AddHook((IntPtr _, int m, IntPtr _, IntPtr _, ref bool done) => { if (m == 0x21) { Tray.Dismiss(hwnd); done = true; return 3; } return IntPtr.Zero; });
             Reserve();
         };
+        PreviewMouseDown += (_, _) => Tray.Dismiss(hwnd); // o aviso acima (0x21) nem sempre chega
         Closing += (_, _) => { Leave(); Taskbar.Release(hwnd); };
     }
 

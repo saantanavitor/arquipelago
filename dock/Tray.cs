@@ -95,8 +95,8 @@ static class Tray
             if (m == 0x4A && l != IntPtr.Zero)
             {
                 var cd = Marshal.PtrToStructure<COPYDATA>(l);
-                if (cd.dwData == 1 && cd.cbData >= 288) Read(cd.lpData, cd.cbData);
-                else if (cd.dwData == 3 && cd.cbData >= 24 && Where(cd.lpData) is { } r) return r;
+                if (cd.dwData == 1 && cd.cbData >= 288) { var say = Read(cd.lpData, cd.cbData); var res = Forward(m, w, l); return say is { } s ? (IntPtr)s : res; }
+                if (cd.dwData == 3 && cd.cbData >= 24 && Where(cd.lpData) is { } r) return r;
                 return Forward(m, w, l);
             }
             if (m is 0x1C or 0x111 || m >= 0x400) return Forward(m, w, l);
@@ -115,14 +115,18 @@ static class Tray
     }
 
     // Formato interno do Windows (campos de 32 bits, mesmo em 64 bits).
-    static void Read(IntPtr p, int size)
+    /// <summary>
+    /// Devolve o que responder ao programa, ou nulo para valer a resposta da barra verdadeira. Quando os ícones são pedidos de novo, ela
+    /// recusa os que já tem, e o programa, achando que falhou, deixa de dizer que formato de clique usa. Aqui ele entrou: a resposta é sim.
+    /// </summary>
+    static int? Read(IntPtr p, int size)
     {
         uint U(int o) => (uint)Marshal.ReadInt32(p, o);
         uint msg = U(4), owner = U(12), id = U(16), flags = U(20);
-        if (msg == 2) { ui.BeginInvoke(() => { if (Icons.RemoveAll(i => i.Hwnd == owner && i.Id == id) > 0) Changed?.Invoke(); }); return; }
-        if (msg is not (0 or 1 or 4)) return;
+        if (msg == 2) { ui.BeginInvoke(() => { if (Icons.RemoveAll(i => i.Hwnd == owner && i.Id == id) > 0) Changed?.Invoke(); }); heard.Remove((owner, id)); return null; }
+        if (msg is not (0 or 1 or 4)) return null;
         string exe = Native.ExeOf((IntPtr)owner);
-        if (exe == null || exe.EndsWith(@"\explorer.exe", StringComparison.OrdinalIgnoreCase)) return; // volume, rede etc. do próprio Windows
+        if (exe == null || exe.EndsWith(@"\explorer.exe", StringComparison.OrdinalIgnoreCase)) return null; // volume, rede etc. do próprio Windows
         uint cb = U(24), icon = U(28), state = U(288), mask = size >= 296 ? U(292) : 0, ver = size >= 812 ? U(808) : 0;
         string tip = (flags & 4) != 0 ? Marshal.PtrToStringUni(p + 32, 128).Split('\0')[0].Trim() : null;
         BitmapSource img = null;
@@ -145,6 +149,16 @@ static class Tray
             if ((flags & 8) != 0 && (mask & 1) != 0) i.Hidden = (state & 1) != 0;
             Changed?.Invoke();
         });
+        return Answer(owner, id, msg, (flags & 1) != 0);
+    }
+
+    static readonly Dictionary<(uint, uint), int> heard = new(); // só na thread da bandeja: -1 já disse por onde avisar; senão, quantas vezes foi recusado
+    /// <summary>Ícone que só se atualiza, sem ter dito por onde quer saber dos cliques: recusa, para ele se registrar de novo. Três vezes no máximo.</summary>
+    public static int Answer(uint owner, uint id, uint msg, bool tells)
+    {
+        var k = (owner, id); int n = heard.GetValueOrDefault(k);
+        if (tells) heard[k] = -1; else if (msg == 1 && n is >= 0 and < 3) { heard[k] = n + 1; return 0; }
+        return 1;
     }
 
     // "Onde está o ícone X?" (Shell_NotifyIconGetRect)
@@ -182,6 +196,7 @@ static class Tray
     public static void Click(TrayIcon i, bool right, bool down, bool twice = false, IntPtr from = default)
     {
         if (i.Callback == 0) return;
+        if (down) already = Shown();
         Native.GetWindowThreadProcessId((IntPtr)i.Hwnd, out int pid);
         if (right && !down) { if (from != IntPtr.Zero) Native.SetForegroundWindow(from); Follow(pid, i.Exe); }
         AllowSetForegroundWindow(pid);
@@ -196,6 +211,15 @@ static class Tray
         if (!down && i.Version >= 3) Send(right ? 0x7B : 0x400);
     }
 
+    static HashSet<IntPtr> already; // o que já estava aberto antes do último clique num ícone
+    /// <summary>
+    /// Clique na barra ou no painel, que nunca pegam o foco. O menu de um ícone só fecha quando perde o foco:
+    /// se é ele que está na frente, tira dele.
+    /// </summary>
+    public static void Dismiss(IntPtr bar) { if (already != null && Opened(Native.GetForegroundWindow(), already)) Native.SetForegroundWindow(bar); }
+    /// <summary>Menu ou janelinha aberta depois do clique; janela comum não conta. O menu da Steam tem título e botão de minimizar, mas é marcado como janela auxiliar (0x80).</summary>
+    public static bool Opened(IntPtr f, HashSet<IntPtr> before) => f != IntPtr.Zero && !before.Contains(f) && Native.IsWindowVisible(f) && ((Native.GetWindowLong(f, -20) & 0x80) != 0 || (Native.GetWindowLong(f, -16) & 0x20000) == 0);
+
     static DispatcherTimer follow;
     /// <summary>
     /// Programas supõem os ícones no canto direito e podem abrir o menu no monitor vizinho: traz para junto do mouse.
@@ -203,9 +227,9 @@ static class Tray
     /// </summary>
     static void Follow(int pid, string exe)
     {
-        follow?.Stop(); HashSet<IntPtr> before = Popups(pid), all = Popups(0); Native.GetCursorPos(out var c); var until = DateTime.UtcNow.AddSeconds(1); var menu = IntPtr.Zero; Pressed();
+        follow?.Stop(); HashSet<IntPtr> before = Popups(pid), all = Shown(); Native.GetCursorPos(out var c); var until = DateTime.UtcNow.AddSeconds(1); var menu = IntPtr.Zero; Pressed();
         // Há programas em que outro processo desenha o menu: se algo novo apareceu junto do mouse, o menu é esse.
-        bool Elsewhere() => Popups(0).Except(all).Any(h => Native.GetWindowRect(h, out var r) && c.X >= r.Left - 40 && c.X <= r.Right + 40 && c.Y >= r.Top - 40 && c.Y <= r.Bottom + 40);
+        bool Elsewhere() => Shown().Except(all).Any(h => Native.GetWindowRect(h, out var r) && c.X >= r.Left - 40 && c.X <= r.Right + 40 && c.Y >= r.Top - 40 && c.Y <= r.Bottom + 40);
         void Offer() => AppRow.Ask("Fechar " + Sound.NameOf(exe), () => End(pid));
         var t = follow = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(15) };
         t.Tick += (_, _) =>
@@ -229,17 +253,23 @@ static class Tray
         };
         t.Start();
     }
-    /// <summary>Lugar novo do menu, ou null se ele já está no monitor do mouse.</summary>
+    /// <summary>Lugar novo do menu, ou null se ele já está junto do mouse, no mesmo monitor.</summary>
     public static (int X, int Y)? Beside(Native.RECT menu, Native.POINT c, Native.RECT mon)
     {
-        int x = (menu.Left + menu.Right) / 2; if (mon.Width <= 0 || x >= mon.Left && x < mon.Right) return null;
+        int x = (menu.Left + menu.Right) / 2; if (mon.Width <= 0 || x >= mon.Left && x < mon.Right && c.X >= menu.Left - 200 && c.X <= menu.Right + 200) return null;
         return (Math.Clamp(c.X, mon.Left, Math.Max(mon.Left, mon.Right - menu.Width)), Math.Clamp(c.Y - menu.Height, mon.Top, Math.Max(mon.Top, mon.Bottom - menu.Height)));
     }
-    /// <summary>Janelas sem título de um programa; com 0, de todos menos este.</summary>
+    /// <summary>Todas as janelas à vista, menos as nossas.</summary>
+    static HashSet<IntPtr> Shown()
+    {
+        var o = new HashSet<IntPtr>();
+        EnumWindows((h, _) => { if (Native.IsWindowVisible(h)) { Native.GetWindowThreadProcessId(h, out int p); if (p != Environment.ProcessId) o.Add(h); } return true; }, IntPtr.Zero);
+        return o;
+    }
     static HashSet<IntPtr> Popups(int pid)
     {
         var o = new HashSet<IntPtr>();
-        EnumWindows((h, _) => { Native.GetWindowThreadProcessId(h, out int p); if ((pid == 0 ? p != Environment.ProcessId : p == pid) && Native.IsWindowVisible(h) && (Native.GetWindowLong(h, -16) & 0xC00000) != 0xC00000) o.Add(h); return true; }, IntPtr.Zero);
+        EnumWindows((h, _) => { Native.GetWindowThreadProcessId(h, out int p); if (p == pid && Native.IsWindowVisible(h) && (Native.GetWindowLong(h, -16) & 0xC00000) != 0xC00000) o.Add(h); return true; }, IntPtr.Zero);
         return o;
     }
     // Clique ou Esc desde a última pergunta: foi a pessoa que fechou o menu.
