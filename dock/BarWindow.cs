@@ -64,7 +64,7 @@ sealed class BarView : Grid
         var right = Look.Row(shelf, programs, end);
         right.HorizontalAlignment = HorizontalAlignment.Right; right.Margin = new Thickness(0, 0, 10, 0);
         Children.Add(ground); Children.Add(middle); Children.Add(right);
-        LayoutUpdated += (_, _) => Report();
+        LayoutUpdated += (_, _) => Report(others.Children.Cast<Border>().Concat(pinned.Children.Cast<Border>()), monitor, this);
         ShowClock(); ShowBattery(); ShowVolume(); ShowTray(); ShowTools();
     }
 
@@ -106,20 +106,25 @@ sealed class BarView : Grid
     {
         foreach (var (row, side) in new[] { (others, false), (pinned, true) })
         {
-            var on = Tray.Icons.Where(i => i.Right == side && i.Pinned && !i.Hidden && i.Image != null).ToList();
-            while (row.Children.Count > on.Count) row.Children.RemoveAt(row.Children.Count - 1);
-            while (row.Children.Count < on.Count) row.Children.Add(TrayButton.New());
-            for (int i = 0; i < on.Count; i++) TrayButton.Fill((Border)row.Children[i], on[i]);
+            Fill(row, Tray.Icons.Where(i => i.Right == side && i.Pinned && !i.Hidden && i.Image != null).ToList());
         }
         islands[1].Visibility = others.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    void Report()
+    public static void Fill(System.Windows.Controls.Panel row, List<TrayIcon> on)
     {
-        if (PresentationSource.FromVisual(this) == null) return;
+        while (row.Children.Count > on.Count) row.Children.RemoveAt(row.Children.Count - 1);
+        while (row.Children.Count < on.Count) row.Children.Add(TrayButton.New());
+        for (int i = 0; i < on.Count; i++) TrayButton.Fill((Border)row.Children[i], on[i]);
+    }
+
+    /// <summary>Guarda onde cada ícone está na tela: os programas abrem o menu ali.</summary>
+    public static void Report(IEnumerable<Border> all, IntPtr monitor, Visual root)
+    {
+        if (PresentationSource.FromVisual(root) == null) return;
         var seen = new HashSet<string>();
-        foreach (Border b in others.Children.Cast<Border>().Concat(pinned.Children.Cast<Border>()))
-            if (b.Tag is TrayIcon i && b.ActualWidth > 0)
+        foreach (Border b in all)
+            if (b.Tag is TrayIcon i && b.ActualWidth > 0 && b.IsVisible)
             {
                 Point p = b.PointToScreen(default), q = b.PointToScreen(new Point(b.ActualWidth, b.ActualHeight));
                 Tray.Rects[(i.Key, monitor)] = new Native.RECT { Left = (int)p.X, Top = (int)p.Y, Right = (int)q.X, Bottom = (int)q.Y };
@@ -328,65 +333,30 @@ sealed class PowerPanel : StackPanel
 }
 
 /// <summary>Uma barra por monitor.</summary>
-sealed class BarWindow : Window
+sealed class BarWindow : Docked
 {
     public readonly BarView View;
-    readonly Native.RECT mon; readonly IntPtr monitor; readonly double scale; readonly int offset;
-    IntPtr hwnd;
-    int Thick => (int)Math.Round(BarView.H * scale);
+    protected override int Edge => 3;
+    protected override int Thick => (int)Math.Round(BarView.H * scale);
+    public override AppRow Row => View.Row;
 
-    public BarWindow(IntPtr monitor, Native.RECT mon, double scale, Apps apps, int offset)
+    public BarWindow(IntPtr monitor, Native.RECT mon, double scale, Apps apps, int offset) : base(monitor, mon, scale, offset)
     {
-        this.monitor = monitor; this.mon = mon; this.scale = scale; this.offset = offset;
-        Title = "Arquipelago barra"; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = null; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = true;
-        WindowStartupLocation = WindowStartupLocation.Manual;
+        Title = "Arquipelago barra";
         Left = mon.Left / scale; Top = (mon.Bottom - Thick + offset) / scale; Width = mon.Width / scale; Height = BarView.H;
         Content = View = new BarView(Width, Glass.Frost(Glass.Wallpaper(mon), Thick), monitor, apps)
         { OpenPanel = (p, from) => { double x = from.TranslatePoint(new Point(from.ActualWidth / 2, 0), this).X; p.OpenUp(Left + x, Top, Left, Left + Width); } };
-        SourceInitialized += (_, _) =>
-        {
-            hwnd = new WindowInteropHelper(this).Handle;
-            Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x8000000 | 0x80);
-            Native.SetWindowPos(hwnd, new IntPtr(-1), mon.Left, mon.Bottom - Thick + offset, mon.Width, Thick, 0x10);
-            HwndSource.FromHwnd(hwnd).AddHook((IntPtr _, int m, IntPtr _, IntPtr _, ref bool done) => { if (m == 0x21) { done = true; return 3; } return IntPtr.Zero; });
-            Reserve();
-        };
         View.Row.Place = (Left, Top, Width, scale);
-        Closing += (_, _) => { View.Row.Stop(); Taskbar.Release(hwnd); };
     }
+    protected override void Leave() => View.Row.Stop();
+    public override void Repaint() => View.Frost = Glass.Frost(Glass.Wallpaper(mon), Thick);
+    public override void Pulse(bool slow) { View.ShowClock(); View.ShowVolume(); if (slow) View.ShowBattery(); }
+    public override void ShowTray() => View.ShowTray();
+    public override void ShowTools() => View.ShowTools();
 
-    public void Reserve() { if (offset == 0 && hwnd != IntPtr.Zero) Taskbar.Reserve(hwnd, mon, Thick); }
-    /// <summary>Papel de parede novo: troca só o vidro, sem refazer a janela.</summary>
-    public void Repaint() => View.Frost = Glass.Frost(Glass.Wallpaper(mon), Thick);
-
-    // A reserva pode cair (papel de parede ou monitor que muda, Explorer que reinicia). Confere sempre e refaz.
-    DateTime lost = DateTime.MaxValue, tried;
-    void Watch()
+    public override void Update(List<DockApp> list, IntPtr front, List<IntPtr> order)
     {
-        if (offset != 0 || hwnd == IntPtr.Zero) return;
-        var i = new Native.MONITORINFOEX { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFOEX>() };
-        if (!Native.GetMonitorInfo(monitor, ref i) || i.Work.Bottom <= mon.Bottom - Thick) { lost = DateTime.MaxValue; return; }
-        var now = DateTime.UtcNow;
-        if (lost == DateTime.MaxValue) lost = now;
-        if ((now - lost).TotalMilliseconds < 700 || (now - tried).TotalSeconds < 3) return;
-        tried = now;
-        Taskbar.Release(hwnd); Reserve(); Tray.Ask();
-    }
-
-    public void Update(List<DockApp> list, IntPtr front, List<IntPtr> order)
-    {
-        View.Row.Update(list, front);
-        // Vale a janela que está por cima neste monitor, mesmo que você esteja usando o outro.
-        var top = order.FirstOrDefault(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor);
-        bool full = View.Row.Full = FullScreen(front) || FullScreen(top);
+        base.Update(list, front, order);
         View.Grounded = order.Any(h => Native.IsZoomed(h) && !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor);
-        // Compara com o estado real da janela: seja qual for o motivo de ela ter sumido, ela volta.
-        if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8);
-        Watch();
     }
-
-    // Jogo ou vídeo em tela cheia neste monitor.
-    bool FullScreen(IntPtr h) => h != IntPtr.Zero && Native.Class(h) is not ("Progman" or "WorkerW") && Native.GetWindowRect(h, out var r)
-        && (Native.GetWindowLong(h, -16) & 0xC00000) != 0xC00000
-        && r.Left <= mon.Left && r.Top <= mon.Top && r.Right >= mon.Right && r.Bottom >= mon.Bottom;
 }

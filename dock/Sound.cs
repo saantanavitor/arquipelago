@@ -28,7 +28,7 @@ static class Sound
     public static void SetApp(string path, int level) => Each((p, v) => { if (!p.Equals(path, StringComparison.OrdinalIgnoreCase)) return; var g = Guid.Empty; v.SetMasterVolume(Math.Clamp(level, 0, 100) / 100f, ref g); if (level > 0) v.SetMute(false, ref g); });
     public static void MuteApp(string path, bool mute) => Each((p, v) => { if (!p.Equals(path, StringComparison.OrdinalIgnoreCase)) return; var g = Guid.Empty; v.SetMute(mute, ref g); });
 
-    static readonly Dictionary<string, string> names = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> names = new();
     static string NameOf(string path)
     {
         if (path == "") return "Sons do Windows";

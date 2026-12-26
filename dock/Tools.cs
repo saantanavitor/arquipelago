@@ -16,6 +16,7 @@ static class Tools
         ("Copiar texto da tela", "Selecione um pedaço da tela · Ctrl + Alt + T", "\uE8C6", Grab.Start),
         ("Não deixar o PC dormir", "Liga ou desliga", "\uEC32", () => { Awake.On = !Awake.On; Toast.Say(Awake.On ? "O PC não vai dormir" : "O PC volta a dormir sozinho", "\uEC32"); }),
         ("Prateleira de arquivos", "Arquivos que você soltou nas ilhas", "\uE8B7", () => Center(new ShelfPanel())),
+        ("Painel lateral ou barra", "Troca a barra de baixo pelo painel, ou volta", "\uE90C", () => SideWindow.On = !SideWindow.On),
         ("Janela: metade esquerda", "Ctrl + Alt + ←", "snap:0:0.5", () => Snap.Do(Snap.Last, "esquerda", .5)),
         ("Janela: metade direita", "Ctrl + Alt + →", "snap:0.5:0.5", () => Snap.Do(Snap.Last, "direita", .5)),
         ("Janela: terço esquerdo", "Encaixa a janela em uso", "snap:0:0.34", () => Snap.Do(Snap.Last, "esquerda", 1 / 3.0)),

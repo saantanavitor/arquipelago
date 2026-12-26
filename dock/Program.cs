@@ -13,40 +13,61 @@ static class Program
     static void Main(string[] args)
     {
         if (args.Length >= 2 && args[0] == "--foto-barra") { PhotoBar(args[1], args[2..]); return; }
+        if (args.Length >= 2 && args[0] == "--foto-painel") { PhotoSide(args[1], args[2..]); return; }
         if (args.Length >= 2 && args[0] == "--foto-previa") { PhotoPreview(args[1..]); return; }
         if (args.Length >= 2 && args[0] == "--conferir") { Check(args[1]); return; }
         if (args.Length >= 2 && args[0] == "--conferir-ferramentas") { Proof.Check(args[1]); return; }
         if (args.Length >= 2 && args[0] == "--foto-ferramentas") { Proof.Photos(args[1], args[2..]); return; }
 
-        using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Arquipelago.Fechar");
+        bool test = args.Contains("--teste"); // roda fora da tela, sem mexer na barra e sem esbarrar no programa em uso
+        string own = test ? ".Teste" : "";
+        using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Arquipelago.Fechar" + own);
         if (args.Contains("--fechar")) { stop.Set(); Thread.Sleep(1200); Taskbar.Restore(); return; } // devolve a barra mesmo se o programa travou
-        using var one = new Mutex(true, "Arquipelago.Unico", out bool first);
+        using var one = new Mutex(true, "Arquipelago.Unico" + own, out bool first);
         if (!first) return;
         stop.Reset();
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var apps = new Apps(args.Contains("--teste"));
-        bool test = args.Contains("--teste"); // roda fora da tela, sem mexer na barra
-        List<BarWindow> BuildBars() => Native.Monitors().Select(m =>
+        // --teste --painel arquivo: anota no arquivo cada mudança de modo e de monitor.
+        string diary = test && Array.IndexOf(args, "--painel") is var at && at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+        if (diary != null) SideWindow.Force = Memory.ReadOnly = true;
+        var modes = new Modes(); IntPtr gameAt = IntPtr.Zero;
+        if (!test) modes.Session += Session.Run;
+        void Note(string s) { if (diary != null) File.AppendAllText(diary, s + "\n"); }
+        modes.Changed += () => Note($"modo {modes.Now} {modes.Playing?.Name}");
+        if (SideWindow.On) Games.Load(apps.Index);
+        static double Scale(IntPtr m) { Native.GetDpiForMonitor(m, 0, out int dpi, out _); return dpi / 96.0; }
+        List<Docked> BuildBars()
         {
-            Native.GetDpiForMonitor(m.h, 0, out int dpi, out _);
-            return new BarWindow(m.h, m.i.Monitor, dpi / 96.0, apps, test ? 5000 : 0);
-        }).ToList();
+            var all = Native.Monitors();
+            if (!SideWindow.On) return all.Select(m => (Docked)new BarWindow(m.h, m.i.Monitor, Scale(m.h), apps, test ? 5000 : 0)).ToList();
+            var s = SideWindow.Pick(all, gameAt); Note($"painel na tela de {s.i.Monitor.Width}");
+            return new() { new SideWindow(s.h, s.i.Monitor, Scale(s.h), apps, modes, test ? 5000 : 0) };
+        }
         var bars = BuildBars();
         // O encerramento do WPF trava depois de um menu com foco; aqui a limpeza é feita e o processo acaba.
         void Quit()
         {
-            AppRow.CloseMenu(); Panel.ShutAll();
+            AppRow.CloseMenu(); Panel.ShutAll(); modes.Stop();
             foreach (var b in bars) b.Close();
             if (!test) Taskbar.Restore();
             System.Diagnostics.Process.GetCurrentProcess().Kill();
         }
         AppRow.Quit = Quit;
-        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); Snap.See(front); foreach (var b in bars) b.Update(list, front, apps.Order); if (!test) Taskbar.Apply(); }
+        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); Snap.See(front); foreach (var b in bars) b.Update(list, front, apps.Order); if (!test) Taskbar.Apply(); if (SideWindow.On) Play(); }
+        // Só olha qual programa está aberto. O painel vai para um monitor sem o jogo.
+        Action move = () => { };
+        void Play()
+        {
+            var g = Games.Open(apps.Order); modes.See(g?.game, g?.exe, DateTime.UtcNow);
+            if (g is { } on && !Native.IsIconic(on.window)) gameAt = Native.MonitorFromWindow(on.window, 2); else if (modes.Playing == null) gameAt = IntPtr.Zero;
+            if (bars.Count > 0 && bars[0] is SideWindow w && SideWindow.Pick(Native.Monitors(), gameAt).h != w.Monitor) move();
+        }
         Refresh();
         foreach (var b in bars) b.Show();
         OpenSearch(app, apps, test);
-        void Each(Action<BarView> a) => app.Dispatcher.BeginInvoke(() => { foreach (var b in bars) a(b.View); });
+        void Each(Action<Docked> a) => app.Dispatcher.BeginInvoke(() => { foreach (var b in bars) a(b); });
         Media.Start();
         Tray.Changed += () => Each(v => v.ShowTray());
         Awake.Changed += () => Each(v => v.ShowTools()); Shelf.Changed += () => Each(v => v.ShowTools());
@@ -56,7 +77,7 @@ static class Program
         pulse.Tick += (_, _) =>
         {
             bool slow = beat++ % 4 == 0;
-            foreach (var b in bars) { b.View.ShowClock(); b.View.ShowVolume(); if (slow) b.View.ShowBattery(); }
+            foreach (var b in bars) b.Pulse(slow);
         };
         pulse.Start();
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -67,6 +88,8 @@ static class Program
         redo.Tick += (_, _) => { redo.Stop(); Panel.ShutAll(); foreach (var b in bars) b.Close(); bars = BuildBars(); Refresh(); foreach (var b in bars) b.Show(); Tray.Ask(); };
         void Later() => app.Dispatcher.BeginInvoke(() => { redo.Stop(); redo.Start(); });
         SystemEvents.DisplaySettingsChanged += (_, _) => Later();
+        move = () => { if (!redo.IsEnabled) redo.Start(); };
+        SideWindow.Changed += () => { if (SideWindow.On) Games.Load(apps.Index); else modes.Stop(); Later(); };
         var wall = Glass.Stamp();
         var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         look.Tick += (_, _) => { if (Glass.Stamp() is { } w && w != wall) { wall = w; foreach (var b in bars) b.Repaint(); } };
@@ -146,6 +169,25 @@ static class Program
         System.Diagnostics.Process.GetCurrentProcess().Kill();
     }
 
+    // O painel de verdade sobre o papel de parede. "jogo" finge o jogo mais recente aberto há 1h20; os demais são ícones de bandeja.
+    static void PhotoSide(string file, string[] args)
+    {
+        Memory.ReadOnly = true;
+        var m = SideWindow.Pick(Native.Monitors(), IntPtr.Zero); var r = m.i.Monitor; var wall = Glass.Wallpaper(r);
+        Media.Start(); Thread.Sleep(1500);
+        foreach (var i in args.Where(File.Exists)) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)Tray.Icons.Count, Exe = i, Pinned = true, Image = BitmapFrame.Create(new Uri(Path.GetFullPath(i)), BitmapCreateOptions.None, BitmapCacheOption.OnLoad) });
+        var apps = new Apps(true); Games.Load(apps.Index); var modes = new Modes();
+        if (args.Contains("jogo")) { modes.See(Games.Recent.First(), null, DateTime.UtcNow.AddMinutes(-80)); Awake.On = true; }
+        var v = new SideView(r.Width, r.Height, Glass.Frost(wall, r.Height), m.h, apps, modes);
+        v.Row.Update(apps.Refresh(), Native.GetForegroundWindow()); v.ShowSound(Sound.Read(), Sound.Apps(), Sound.Outputs()); v.ShowClock(true); v.ShowMedia();
+        var img = Draw(v, SideView.Wide, r.Height);
+        var d = new DrawingVisual(); using (var c = d.RenderOpen()) { c.DrawImage(wall, new Rect(0, 0, r.Width, r.Height)); c.DrawImage(img, new Rect(0, 0, img.PixelWidth, img.PixelHeight)); }
+        var o = new RenderTargetBitmap(r.Width, r.Height, 96, 96, PixelFormats.Pbgra32); o.Render(d);
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(o)); using (var f = File.Create(file)) enc.Save(f);
+        Console.WriteLine($"pede {v.Needs:0} de {r.Height}"); Console.Out.Flush();
+        System.Diagnostics.Process.GetCurrentProcess().Kill();
+    }
+
     // Mostra por um instante, sem tirar o foco, a prévia das janelas indicadas.
     static void PhotoPreview(string[] handles)
     {
@@ -204,6 +246,44 @@ static class Program
         w1.Close(); Beat(300); Is("percebe a que fechou", me, 1); w2.Close();
         var wf = Win(true); Beat(600); Is("some em tela cheia", Native.IsWindowVisible(bh), false);
         wf.Close(); Beat(600); Is("volta depois", Native.IsWindowVisible(bh), true); bw.Close();
+        // Jogos: o que conta como jogo, pelo caminho.
+        Memory.ReadOnly = true;
+        foreach (var (exe, dir) in new[] { (@"D:\S\steamapps\common\Dead by Daylight\X\Binaries\Win64\DeadByDaylight-Win64-Shipping.exe", @"D:\S\steamapps\common\Dead by Daylight"), (@"D:\Games\Guild Wars 2\Gw2-64.exe", @"D:\Games\Guild Wars 2"),
+            (@"D:\Games\Blish HUD\Blish HUD.exe", null), (@"C:\Program Files (x86)\Steam\steam.exe", null), (@"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe", null), (@"D:\S\steamapps\common\wallpaper_engine\wallpaper64.exe", null),
+            (@"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", null), (@"D:\Games\avulso.exe", null), (null, null) }) Is($"jogo? {Path.GetFileName(exe) ?? "sem caminho"}", Games.FolderOf(exe), dir);
+        Games.Load(live.Index); o.Add("jogos: " + string.Join(" | ", Games.Recent.Select(g => g.Name + (Icons.Load(g.IconFrom) == null ? " (sem ícone)" : ""))));
+        Is("nenhuma ferramenta na lista de jogos", Games.All.Any(g => g.Name.Contains("Redistributable") || !Directory.Exists(g.Folder)), false);
+        // Modos: liga sozinho, aguenta o iniciador fechar, volta ao de antes e respeita a escolha feita à mão.
+        var md = new Modes(); var log = new List<bool>(); md.Session += log.Add; var t0 = DateTime.UtcNow; var ga = new Game("A", @"X:\Games\A", "", null, 0); var gb = ga with { Name = "B", Folder = @"X:\Games\B" };
+        md.See(null, null, t0); Is("sem jogo fica no Livre", md.Now, Mode.Livre);
+        md.See(ga, "a", t0); Is("jogo aberto liga o modo Jogo", (md.Now, md.Playing?.Name), (Mode.Jogo, "A"));
+        md.See(null, null, t0.AddSeconds(1)); md.See(null, null, t0.AddSeconds(6)); Is("iniciador fechou: ainda é jogo", md.Now, Mode.Jogo);
+        md.See(ga, "a2", t0.AddSeconds(7)); Is("o tempo continua contando", md.Since, t0); md.See(null, null, t0.AddSeconds(20)); Is("a espera recomeça", md.Now, Mode.Jogo);
+        md.Choose(Mode.Livre); md.See(ga, "a", t0.AddSeconds(21)); Is("escolha à mão vale durante o jogo", md.Now, Mode.Livre);
+        md.See(gb, "b", t0.AddSeconds(30)); Is("outro jogo liga de novo", (md.Now, md.Playing?.Name), (Mode.Jogo, "B"));
+        md.See(null, null, t0.AddSeconds(40)); md.See(null, null, t0.AddSeconds(49)); Is("fechou: volta ao modo de antes", (md.Now, md.Playing), (Mode.Livre, (Game)null)); Is("uma sessão só, do começo ao fim", string.Join(",", log), "True,False");
+        md.See(ga, "a", t0); md.Stop(); Is("fechar o programa encerra o jogo na hora", (md.Now, log.Count), (Mode.Livre, 4));
+        Is("tempo de jogo", (SideView.Spent(TimeSpan.FromSeconds(20)), SideView.Spent(TimeSpan.FromMinutes(45)), SideView.Spent(TimeSpan.FromMinutes(125))), ("Começou agora", "Jogando há 45 min", "Jogando há 2h05"));
+        Session.Run(true); bool stay = Awake.On; Session.Run(false); Awake.On = true; Session.Run(true); Session.Run(false); Is("não dorme só durante o jogo, e respeita quem já tinha ligado", (stay, Awake.On), (true, true)); Awake.On = false;
+        // Em que tela o painel fica.
+        (IntPtr, Native.MONITORINFOEX) Mon(int id, int l, int w, int f) => ((IntPtr)id, new Native.MONITORINFOEX { Monitor = new Native.RECT { Left = l, Right = l + w, Bottom = 1080 }, Flags = f });
+        var two = new List<(IntPtr, Native.MONITORINFOEX)> { Mon(1, 0, 1920, 1), Mon(2, 1920, 2560, 0) };
+        Is("painel na tela larga; se o jogo está nela, vai para a outra; com uma tela só, fica", (SideWindow.Pick(two, 0).h, SideWindow.Pick(two, 1).h, SideWindow.Pick(two, 2).h, SideWindow.Pick(two.Take(1).ToList(), 1).h), ((IntPtr)2, (IntPtr)2, (IntPtr)1, (IntPtr)1));
+        // Painel de verdade na área oculta.
+        var pm = new Modes(); var sw = new SideWindow(scr.h, sr, 1, live, pm, 1); sw.Show(); Pump(300); var sh = new System.Windows.Interop.WindowInteropHelper(sw).Handle;
+        int Width_() { Native.GetWindowRect(sh, out var x); return x.Width; } int open = Width_();
+        Is("Livre não mostra jogo", sw.View.GameShown, null); pm.See(ga, @"X:\Games\A\a.exe", DateTime.UtcNow); Pump(100); Is("modo Jogo mostra o jogo", sw.View.GameShown, "A");
+        Sound.App Ap(string p, string n) => new(p, n, 50, false);
+        sw.View.ShowSound((40, false), new() { Ap("", "Sons do Windows"), Ap(@"C:\b\brave.exe", "Brave"), Ap(@"C:\d\Discord.exe", "Discord"), Ap(@"X:\Games\A\bin\a.exe", "a"), Ap(@"C:\z\z.exe", "Z") }, new());
+        Is("volumes: geral, jogo, conversa, outro", string.Join(" ", sw.View.VolumeKeys.Select(k => Path.GetFileName(k))), "geral a.exe Discord.exe brave.exe");
+        Media.Now = new Media.Track("Música com um nome bem comprido para testar o corte no fim", "Artista", true); sw.View.ShowMedia(); Shelf.Add(new[] { Environment.ProcessPath }); sw.View.ShowTools();
+        for (int i = 0; i < 14; i++) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)(900 + i), Exe = "x" + i, Pinned = true, Image = Icons.Launcher() }); sw.View.ShowTray();
+        Pump(300); Is($"tudo cheio cabe em 1080 (pede {sw.View.Needs:0})", sw.View.Needs <= 1080, true); Shelf.Clear();
+        var w3 = Win(false); for (int i = 0; i < 4; i++) { sw.Update(live.Refresh(), IntPtr.Zero, live.Order); Pump(100); }
+        var far = sw.Row.PreviewDrift(); Is("no painel, a prévia fica dentro da tela", far.Count > 0 && far.All(d => d >= -1), true); w3.Close();
+        sw.View.Fold(); Pump(200); Is("recolher deixa só a alça", (open, Width_()), ((int)SideView.Wide, (int)SideView.Slim)); sw.View.Fold(); Pump(200); Is("e abre de novo", Width_(), (int)SideView.Wide);
+        var pf = Win(true); for (int i = 0; i < 6; i++) { sw.Update(live.Refresh(), IntPtr.Zero, live.Order); Pump(100); } Is("painel some em tela cheia", Native.IsWindowVisible(sh), false);
+        pf.Close(); for (int i = 0; i < 6; i++) { sw.Update(live.Refresh(), IntPtr.Zero, live.Order); Pump(100); } Is("painel volta depois", Native.IsWindowVisible(sh), true); sw.Close();
         File.WriteAllLines(file, o);
         System.Diagnostics.Process.GetCurrentProcess().Kill();
     }
