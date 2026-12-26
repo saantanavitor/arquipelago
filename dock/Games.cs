@@ -101,7 +101,7 @@ static class Memory
     public static void Play(string folder) { D.Games[folder] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(); Save(); }
 }
 
-enum Mode { Livre, Jogo }
+enum Mode { Livre, Jogo, Trabalho }
 
 /// <summary>Em que modo o painel está. Um jogo aberto liga o modo Jogo; quando ele fecha, volta o modo de antes.</summary>
 sealed class Modes
