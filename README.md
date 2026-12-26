@@ -1,6 +1,6 @@
 # Arquipélago
 
-Uma cara nova para o Windows 11: uma faixa fina no topo, uma dock embaixo e uma busca que abre com **a tecla Windows**.
+Visual clean para Windows 11: ilhas de vidro no lugar da barra de tarefas e uma busca que abre com **a tecla Windows**.
 
 É um programa só, escrito do zero em C#. Não injeta nada no Windows nem em outros programas: a barra original só fica escondida enquanto ele está aberto, e volta quando ele fecha.
 
@@ -31,26 +31,27 @@ A troca usa o *Scancode Map*, um recurso do próprio Windows.
 
 ## Usar
 
-**Faixa de cima**
+**Apps, no meio**
+
+| | |
+|---|---|
+| clique | abre, mostra ou minimiza |
+| pontinhos embaixo do ícone | janelas abertas (até quatro) |
+| parar o mouse no ícone | prévia das janelas |
+| botão direito num app | manter na barra, nova janela, fechar |
+| botão direito no botão roxo | buscar, mostrar a barra do Windows, abrir com o Windows, fechar |
+
+**À direita: programas em segundo plano, som e relógio**
 
 | | |
 |---|---|
 | clique na data | calendário com feriados nacionais |
 | clique no som | música, volume, saída de som e energia |
 | rodinha / botão direito no som | volume / mudo |
-| Alt + clique num ícone | leva o ícone para o painel do som, ou traz de volta |
-| Ctrl + clique num ícone | passa o ícone da esquerda para a direita, ou o contrário |
+| Alt + clique num ícone | guarda o ícone no painel do som, ou traz de volta |
+| Ctrl + clique num ícone | passa o ícone para a ilha do relógio, ou de volta |
 
-**Dock**
-
-| | |
-|---|---|
-| clique | abre, mostra ou minimiza |
-| parar o mouse no ícone | prévia das janelas abertas |
-| botão direito num app | manter na dock, nova janela, fechar |
-| botão direito no botão roxo | buscar, mostrar a barra do Windows, abrir com o Windows, fechar |
-
-A dock fica por cima dos navegadores. Nos outros programas ela se recolhe: encoste o mouse na borda de baixo para chamá-la. Em tela cheia, tudo some.
+As janelas maximizadas terminam em cima das ilhas, e o fundo atrás delas escurece. Em tela cheia, tudo some.
 
 **Busca:** apps, arquivos, configurações, contas e comandos como desligar. Só a opção "Pesquisar no Google" usa a internet, e só se você escolher.
 

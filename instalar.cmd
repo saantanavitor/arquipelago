@@ -20,7 +20,7 @@ if exist "%NOVO%" rmdir /s /q "%NOVO%"
 "%DOTNET%" publish "%ORIGEM%dock\Dock.csproj" -c Release -o "%NOVO%" -v q || goto falhou
 if not exist "%NOVO%\Arquipelago.exe" goto falhou
 
-echo [3/4] Ligando a barra e a dock...
+echo [3/4] Ligando as ilhas...
 rem So fecha a versao antiga depois que a nova ficou pronta.
 "%NOVO%\Arquipelago.exe" --fechar
 call "%ORIGEM%windows\yasb-antigo.cmd"

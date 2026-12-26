@@ -91,7 +91,7 @@ static class Program
             new Search(apps.Index).Open((r.Left + r.Right) / 2 / k, (r.Top + r.Height * .18) / k, r.Left / k, r.Right / k);
         };
         if (test) return;
-        var src = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("Arquipelago atalho") { ParentWindow = new IntPtr(-3) });
+        var src = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("Arquipelago atalho") { ParentWindow = new IntPtr(-3), WindowStyle = 0, ExtendedWindowStyle = 0x8000000 /* nunca pega o foco */ });
         src.AddHook((IntPtr _, int m, IntPtr _, IntPtr _, ref bool done) => { if (m == 0x312) { done = true; BarView.Search(); } return IntPtr.Zero; });
         // Se outro programa ainda segura a tecla, tenta de novo até ela ficar livre.
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };

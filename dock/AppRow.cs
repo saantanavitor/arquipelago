@@ -181,7 +181,7 @@ sealed class AppRow : StackPanel
         }
         if (it.App.Windows.Count > 0) Line();
         Add(it.App.Windows.Count > 0 ? "Nova janela" : "Abrir", () => Launch(it));
-        Add(it.App.Pinned ? "Tirar da dock" : "Manter na dock", () => apps.TogglePin(it.App));
+        Add(it.App.Pinned ? "Tirar da barra" : "Manter na barra", () => apps.TogglePin(it.App));
         if (it.App.Windows.Count > 0) Add(it.App.Windows.Count == 1 ? "Fechar" : "Fechar todas", () => { foreach (var h in it.App.Windows.ToList()) Native.PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); });
         Popup(m);
     }
