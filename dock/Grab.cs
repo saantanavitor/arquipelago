@@ -53,7 +53,7 @@ static class Grab
         var view = new GrabView(Shot(r));
         var w = open = new Window { Title = "Arquipelago texto", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, Background = Brushes.Black, Content = view, Cursor = Cursors.Cross, WindowStartupLocation = WindowStartupLocation.Manual, Left = r.Left / k, Top = r.Top / k, Width = r.Width / k, Height = r.Height / k };
         w.SourceInitialized += (_, _) => { var h = new WindowInteropHelper(w).Handle; Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x80); Native.SetWindowPos(h, new IntPtr(-1), r.Left, r.Top, r.Width, r.Height, 0); };
-        w.Closed += (_, _) => open = null;
+        w.Closing += (_, _) => open = null; // antes de fechar: perder o foco no meio não pode fechar de novo
         w.Deactivated += (_, _) => { if (open == w) w.Close(); };
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
         w.MouseRightButtonUp += (_, _) => w.Close();
