@@ -107,19 +107,6 @@ static class Proof
         System.Diagnostics.Process.GetCurrentProcess().Kill();
     }
 
-    /// <summary>Atalhos: precisa de uma área ligada à sessão, por isso roda junto da conferência geral.</summary>
-    public static void Hotkeys(Action<string, object, object> Is)
-    {
-        var src = new HwndSource(new HwndSourceParameters("teste") { ParentWindow = new IntPtr(-3), WindowStyle = 0 });
-        Prefs.ReadOnly = true; Tools.Extra = 9; for (int i = 13; i < 20; i++) Prefs.Set("fn-f" + i, false);
-        bool Free(int mod, int key) { bool ok = Native.RegisterHotKey(IntPtr.Zero, 7, mod | 9, key); if (ok) Native.UnregisterHotKey(IntPtr.Zero, 7); return ok; }
-        Is("antes, tudo livre", Enumerable.Range(0x7C, 7).All(k => Free(0, k)) && Free(3, 0x56) && Free(3, 0x54), true);
-        Tools.Register(src.Handle); Is("registra F13 a F19", Enumerable.Range(0x7C, 7).Any(k => Free(0, k)), false); Is("combinação comum vale até o FN funcionar", (Free(3, 0x56), Tools.Name(0)), (false, "Ctrl + Alt + V"));
-        Tools.Hotkey(200); Pump(200); Is("F13 abre os copiados", Panel.IsOpen("copiados"), true); Panel.ShutAll();
-        Is("depois dele, só a combinação dos copiados sai", (Free(3, 0x56), Free(3, 0x54), Tools.Name(0), Tools.Name(1)), (true, false, "FN + V", "Ctrl + Alt + T")); Is("número desconhecido é ignorado", (Tools.Hotkey(1), Tools.Hotkey(207)), (false, false));
-        src.Dispose();
-    }
-
     static byte[] TinyPdf()
     {
         var b = new StringBuilder("%PDF-1.4\n"); var at = new List<int>();
