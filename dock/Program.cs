@@ -203,6 +203,7 @@ static class Program
         w1.Close(); Beat(300); Is("percebe a que fechou", me, 1); w2.Close();
         var wf = Win(true); Beat(600); Is("some em tela cheia", Native.IsWindowVisible(bh), false);
         wf.Close(); Beat(600); Is("volta depois", Native.IsWindowVisible(bh), true); bw.Close();
+        Proof.Hotkeys(Is);
         File.WriteAllLines(file, o);
         System.Diagnostics.Process.GetCurrentProcess().Kill();
     }
