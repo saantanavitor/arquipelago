@@ -85,6 +85,7 @@ static class Games
     static IEnumerable<Game> Mine => Memory.Own.Select(o => new Game(o.Name, Path.GetDirectoryName(o.Exe ?? "") is { Length: > 0 } d ? d : o.Launch, o.Launch, o.Launch, o.Added) { Mine = true, Exe = o.Exe });
     public static IReadOnlyList<Entry> Index { get; private set; } = Array.Empty<Entry>();
     public static event Action Changed;
+    public static void Tell() => Changed?.Invoke();
 
     /// <summary>Tira da lista. O jogo continua instalado e, se abrir, ainda liga o modo Jogo.</summary>
     public static void Remove(Game g) { if (g.Mine) Memory.Own.RemoveAll(o => o.Launch == g.Launch); else Memory.Gone.Add(g.Folder); Memory.Save(); Changed?.Invoke(); }
@@ -133,7 +134,7 @@ static class Memory
     static Data D { get { if (data == null) { try { if (!ReadOnly) data = JsonSerializer.Deserialize<Data>(File.ReadAllText(FilePath)); } catch { } data ??= new(); data.Games = new(data.Games ?? new(), StringComparer.OrdinalIgnoreCase); data.Hidden = new(data.Hidden ?? new(), StringComparer.OrdinalIgnoreCase); data.Mine = (data.Mine ?? new()).Where(o => !string.IsNullOrEmpty(o?.Name) && !string.IsNullOrEmpty(o.Launch)).ToList(); } return data; } }
     public static HashSet<string> Gone => D.Hidden;
     public static List<OwnGame> Own => D.Mine;
-    public static void Save() { if (ReadOnly) return; try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(FilePath, JsonSerializer.Serialize(D)); } catch { } }
+    public static void Save() { if (ReadOnly) return; Apps.Save(FilePath, JsonSerializer.Serialize(D)); }
     public static long Played(string folder) => D.Games.GetValueOrDefault(folder);
     public static void Play(string folder) { D.Games[folder] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(); Save(); }
 }

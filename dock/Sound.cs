@@ -12,6 +12,8 @@ static class Sound
     public static void Set(int level) => Use(v => { var g = Guid.Empty; v.SetMasterVolumeLevelScalar(Math.Clamp(level, 0, 100) / 100f, ref g); if (level > 0) v.SetMute(false, ref g); return 0; });
     public static void ToggleMute() => Use(v => { var g = Guid.Empty; v.GetMute(out bool m); v.SetMute(!m, ref g); return 0; });
 
+    public static void Mute(bool on) => Use(v => { var g = Guid.Empty; v.SetMute(on, ref g); return 0; });
+
     public sealed record App(string Path, string Name, int Level, bool Mute);
 
     /// <summary>Programas com som aberto agora, um por executável.</summary>

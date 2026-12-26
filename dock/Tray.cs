@@ -65,7 +65,14 @@ static class Tray
 
     // Precisa ser a primeira com esse nome para receber os avisos.
     /// <summary>Pede os ícones de novo a todos os programas. Preciso depois de Aside: avisos dados naquele instante não passam por aqui.</summary>
-    public static void Ask() { if (hwnd != IntPtr.Zero) SendNotifyMessage((IntPtr)0xFFFF, Taskbar.Created, IntPtr.Zero, IntPtr.Zero); }
+    public static void Ask()
+    {
+        Call(); int mine = Interlocked.Increment(ref asked);
+        // Um programa ocupado naquele instante (a Steam, por exemplo) ficava sem ícone: repete uma vez.
+        Task.Delay(6000).ContinueWith(_ => { if (mine == asked) Call(); });
+    }
+    static volatile int asked;
+    static void Call() { if (hwnd != IntPtr.Zero) SendNotifyMessage((IntPtr)0xFFFF, Taskbar.Created, IntPtr.Zero, IntPtr.Zero); }
 
     static volatile bool aside;
     static void Front() { if (!aside) Native.SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
@@ -158,7 +165,7 @@ static class Tray
         bool on = !i.Pinned;
         foreach (var x in Icons.Where(x => x.Exe == i.Exe)) x.Pinned = on;
         pins[i.Exe] = on;
-        try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(PinFile, JsonSerializer.Serialize(pins, new JsonSerializerOptions { WriteIndented = true })); } catch { }
+        Apps.Save(PinFile, JsonSerializer.Serialize(pins, new JsonSerializerOptions { WriteIndented = true }));
         Changed?.Invoke();
     }
 
@@ -167,7 +174,7 @@ static class Tray
         string n = Path.GetFileName(i.Exe);
         if (!right.Remove(n)) right.Add(n);
         foreach (var x in Icons) x.Right = right.Contains(Path.GetFileName(x.Exe));
-        try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(RightFile, JsonSerializer.Serialize(right)); } catch { }
+        Apps.Save(RightFile, JsonSerializer.Serialize(right));
         Changed?.Invoke();
     }
 
@@ -196,14 +203,16 @@ static class Tray
     /// </summary>
     static void Follow(int pid, string exe)
     {
-        follow?.Stop(); var before = Popups(pid); Native.GetCursorPos(out var c); var until = DateTime.UtcNow.AddSeconds(1); var menu = IntPtr.Zero; Pressed();
+        follow?.Stop(); HashSet<IntPtr> before = Popups(pid), all = Popups(0); Native.GetCursorPos(out var c); var until = DateTime.UtcNow.AddSeconds(1); var menu = IntPtr.Zero; Pressed();
+        // Há programas em que outro processo desenha o menu: se algo novo apareceu junto do mouse, o menu é esse.
+        bool Elsewhere() => Popups(0).Except(all).Any(h => Native.GetWindowRect(h, out var r) && c.X >= r.Left - 40 && c.X <= r.Right + 40 && c.Y >= r.Top - 40 && c.Y <= r.Bottom + 40);
         void Offer() => AppRow.Ask("Fechar " + Sound.NameOf(exe), () => End(pid));
         var t = follow = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(15) };
         t.Tick += (_, _) =>
         {
             if (Pressed()) { t.Stop(); return; }
             // Passou o tempo e nenhum menu foi visto: o programa o derrubou rápido demais.
-            if (DateTime.UtcNow > until) { t.Stop(); if (menu == IntPtr.Zero && before.Count > 0 && Native.GetForegroundWindow() is var f && (Native.GetWindowThreadProcessId(f, out int own) == 0 || own != pid || before.Contains(f))) Offer(); return; }
+            if (DateTime.UtcNow > until) { t.Stop(); if (menu == IntPtr.Zero && before.Count > 0 && Native.GetForegroundWindow() is var f && (Native.GetWindowThreadProcessId(f, out int own) == 0 || own != pid || before.Contains(f)) && !Elsewhere()) Offer(); return; }
             if (menu != IntPtr.Zero)
             {
                 if (Native.IsWindowVisible(menu)) return;
@@ -226,10 +235,11 @@ static class Tray
         int x = (menu.Left + menu.Right) / 2; if (mon.Width <= 0 || x >= mon.Left && x < mon.Right) return null;
         return (Math.Clamp(c.X, mon.Left, Math.Max(mon.Left, mon.Right - menu.Width)), Math.Clamp(c.Y - menu.Height, mon.Top, Math.Max(mon.Top, mon.Bottom - menu.Height)));
     }
+    /// <summary>Janelas sem título de um programa; com 0, de todos menos este.</summary>
     static HashSet<IntPtr> Popups(int pid)
     {
         var o = new HashSet<IntPtr>();
-        EnumWindows((h, _) => { Native.GetWindowThreadProcessId(h, out int p); if (p == pid && Native.IsWindowVisible(h) && (Native.GetWindowLong(h, -16) & 0xC00000) != 0xC00000) o.Add(h); return true; }, IntPtr.Zero);
+        EnumWindows((h, _) => { Native.GetWindowThreadProcessId(h, out int p); if ((pid == 0 ? p != Environment.ProcessId : p == pid) && Native.IsWindowVisible(h) && (Native.GetWindowLong(h, -16) & 0xC00000) != 0xC00000) o.Add(h); return true; }, IntPtr.Zero);
         return o;
     }
     // Clique ou Esc desde a última pergunta: foi a pessoa que fechou o menu.

@@ -35,7 +35,7 @@ static unsafe class Media
                 if (s != IntPtr.Zero)
                     try
                     {
-                        while (orders.TryDequeue(out int o)) Release(Wait(Get(s, o), false));
+                        while (orders.TryDequeue(out int o)) try { Release(Wait(Get(s, o), false)); } catch { } // um player que não responde não esconde a música
                         IntPtr p = Wait(Get(s, 7), true), info = Get(s, 9);
                         int status = 0;
                         if (info != IntPtr.Zero) { ((delegate* unmanaged<IntPtr, int*, int>)Slot(info, 7))(info, &status); Release(info); }
@@ -48,6 +48,7 @@ static unsafe class Media
                         if (string.IsNullOrWhiteSpace(t?.Title)) t = null;
                     }
                     finally { Release(s); }
+                else orders.Clear(); // sem player, o clique não fica guardado para o próximo
             }
             catch { mgr = IntPtr.Zero; }
             bool fresh = !Equals(t, Now);

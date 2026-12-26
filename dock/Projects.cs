@@ -50,10 +50,12 @@ static class Projects
     {
         if (string.IsNullOrWhiteSpace(p.Name)) p.Name = Path.GetFileName(p.Folder.TrimEnd('\\'));
         if (p.Slot >= 0 && p.Slot < DeepSeek.Slots && !all.Any(o => o != p && o.Slot == p.Slot)) return;
-        p.Slot = Enumerable.Range(0, DeepSeek.Slots).Except(all.Where(o => o != p).Select(o => o.Slot)).DefaultIfEmpty(0).First(); p.Started = false;
+        // O endereço sai do nome da pasta: um projeto novo não herda a conversa de um que foi tirado da lista.
+        int from = p.Folder.ToUpperInvariant().Aggregate(7, (h, c) => (h * 31 + c) & 0xFFFFFF) % DeepSeek.Slots;
+        p.Slot = Enumerable.Range(0, DeepSeek.Slots).Select(i => (from + i) % DeepSeek.Slots).Except(all.Where(o => o != p).Select(o => o.Slot)).DefaultIfEmpty(0).First(); p.Started = false;
     }
 
-    public static void Save() { if (!ReadOnly) try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(FilePath, JsonSerializer.Serialize(All, new JsonSerializerOptions { WriteIndented = true })); } catch { } Changed?.Invoke(); }
+    public static void Save() { if (!ReadOnly) Apps.Save(FilePath, JsonSerializer.Serialize(All, new JsonSerializerOptions { WriteIndented = true })); Changed?.Invoke(); }
     public static Project Add(string folder)
     {
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));

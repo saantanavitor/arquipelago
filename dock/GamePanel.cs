@@ -23,6 +23,7 @@ sealed class GamePanel : Panel
         box.TextChanged += (_, _) => { hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden; Fill(); };
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter && first != null) { e.Handled = true; first(); } };
         Loaded += (_, _) => box.Focus(); Fill();
+        Apps.Renewed += Fill; Closed += (_, _) => Apps.Renewed -= Fill; Apps.Freshen();
     }
     public void Type(string s) => box.Text = s;
 

@@ -304,12 +304,14 @@ sealed class PowerPanel : StackPanel
     public static readonly (string name, string icon, bool ask, string file, string args)[] All =
     {
         ("Bloquear", "\uE72E", false, "rundll32.exe", "user32.dll,LockWorkStation"),
-        ("Suspender", "\uE708", false, "rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0"),
+        ("Suspender", "\uE708", false, "suspender", ""),
         ("Sair da conta", "\uF3B1", true, "shutdown.exe", "/l"),
         ("Reiniciar", "\uE777", true, "shutdown.exe", "/r /t 0"),
         ("Desligar", "\uE7E8", true, "shutdown.exe", "/s /t 0"),
     };
-    public static void Do(string file, string args) { try { Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true }); } catch { } }
+    [System.Runtime.InteropServices.DllImport("powrprof.dll")] static extern byte SetSuspendState(byte hibernate, byte force, byte noWake);
+    // Direto na função: pelo rundll32 o "não hibernar" se perde, e o PC hiberna em vez de suspender.
+    public static void Do(string file, string args) { if (file == "suspender") { Task.Run(() => SetSuspendState(0, 0, 0)); return; } try { Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true }); } catch { } }
 
     public PowerPanel()
     {

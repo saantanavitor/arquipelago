@@ -124,7 +124,7 @@ static class Clips
     }
     public static void Remove(Clip c) { if (c.Fixed) { Fixed.Remove(c); Save(); } else Recent.Remove(c); }
     public static bool ReadOnly; // testes e fotos não tocam no arquivo
-    public static void Save() { if (ReadOnly) return; try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(FilePath, JsonSerializer.Serialize(Fixed)); } catch { } }
+    public static void Save() { if (ReadOnly) return; Apps.Save(FilePath, JsonSerializer.Serialize(Fixed)); }
 }
 
 /// <summary>Lista do que foi copiado, com busca, itens fixados e textos prontos.</summary>

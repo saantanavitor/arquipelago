@@ -80,7 +80,7 @@ static class Program
         {
             var g = Games.Open(apps.Order); modes.See(g?.game, g?.exe, DateTime.UtcNow);
             if (g is { } on && !Native.IsIconic(on.window)) gameAt = Native.MonitorFromWindow(on.window, 2); else if (modes.Playing == null) gameAt = IntPtr.Zero;
-            if (bars.Count > 0 && bars[0] is SideWindow w && SideWindow.Pick(Native.Monitors(), gameAt).h != w.Monitor) move();
+            if (bars.Count > 0 && bars[0] is SideWindow w && Native.Monitors() is { Count: > 0 } on_ && SideWindow.Pick(on_, gameAt).h != w.Monitor) move();
         }
         Refresh();
         foreach (var b in bars) b.Show();
@@ -105,7 +105,7 @@ static class Program
         t.Start();
         // Mudaram os monitores: refaz tudo.
         var redo = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
-        redo.Tick += (_, _) => { redo.Stop(); Panel.ShutAll(); foreach (var b in bars) b.Close(); bars = BuildBars(); Refresh(); foreach (var b in bars) b.Show(); Tray.Ask(); };
+        redo.Tick += (_, _) => { if (!Native.Monitors().Any(m => (m.i.Flags & 1) != 0)) return; /* nenhuma tela por um instante: tenta de novo */ redo.Stop(); Panel.ShutAll(); foreach (var b in bars) b.Close(); bars = BuildBars(); Refresh(); foreach (var b in bars) b.Show(); Tray.Ask(); };
         void Later() => app.Dispatcher.BeginInvoke(() => { redo.Stop(); redo.Start(); });
         SystemEvents.DisplaySettingsChanged += (_, _) => Later();
         move = () => { if (!redo.IsEnabled) redo.Start(); };
@@ -114,12 +114,16 @@ static class Program
         var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         look.Tick += (_, _) => { if (!test) Layouts.Guard(); if (Glass.Stamp() is { } w && w != wall) { wall = w; foreach (var b in bars) b.Repaint(); } };
         look.Start();
+        // O que foi instalado com o Arquipélago aberto também entra na busca e na lista de jogos.
+        Apps.Freshen = () => { if (modes.Playing == null) apps.Renew(SideWindow.On); };
+        Apps.Renewed += () => { Refresh(); Harness(apps); foreach (var b in bars) (b as SideWindow)?.View.ShowProjects(); };
+        var news = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) }; news.Tick += (_, _) => Apps.Freshen(); news.Start();
         // Um erro num painel não pode derrubar a barra.
         app.DispatcherUnhandledException += (_, e) =>
         {
             e.Handled = true;
             bool blind = e.Exception.HResult == unchecked((int)0x88980406); // o desenho morreu: só abrindo de novo
-            try { File.AppendAllText(Path.Combine(Apps.Dir, "erros.log"), $"{DateTime.Now:s} {e.Exception}\n"); } catch { }
+            Apps.Log(e.Exception);
             if (blind) System.Diagnostics.Process.GetCurrentProcess().Kill(); // o vigia reabre
         };
         AppDomain.CurrentDomain.UnhandledException += (_, _) => { if (!test) Taskbar.Restore(); };
@@ -132,7 +136,7 @@ static class Program
     {
         BarView.Search = () =>
         {
-            Tools.Center(new Search(apps.Index));
+            Tools.Center(new Search(apps.Index)); Apps.Freshen();
         };
         if (test) return;
         var src = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("Arquipelago atalho") { ParentWindow = new IntPtr(-3), WindowStyle = 0, ExtendedWindowStyle = 0x8000000 /* nunca pega o foco */ });
@@ -312,11 +316,19 @@ static class Program
         int heard = -1; bool? hush = null; var kn = new Knob(null, "", "x", v => heard = v, m => hush = m); kn.Show(52, false); kn.Turn(1); Is("rodinha para cima", (heard, kn.Text), (55, "55")); kn.Turn(-1); kn.Turn(-1); Is("rodinha para baixo", heard, 45);
         kn.Show(90, false); Is("a leitura antiga não desfaz o que você acabou de mexer", kn.Text, "45"); for (int i = 0; i < 30; i++) kn.Turn(1); Is("para em 100", heard, 100); for (int i = 0; i < 30; i++) kn.Turn(-1); Is("e em 0", heard, 0);
         var km = new Knob(null, "", "x", v => heard = v, m => hush = m); km.Show(40, true); Is("mudo aparece", km.Text, "mudo"); km.Turn(1); Is("aumentar tira do mudo", (hush, km.Text), ((bool?)false, "45"));
+        hush = null; heard = -1; km.Show(40, true); var kq = new Knob(null, "", "x", v => heard = v, m => hush = m); kq.Show(40, true); kq.Turn(-1); Is("baixar o que está mudo não devolve o som", (heard, hush, kq.Text), (-1, (bool?)null, "mudo"));
+        var kr = new Knob(null, "", "x", v => heard = v, m => hush = m); kr.Show(94, false); kr.Turn(-1); Is("de 94 desce para 90, não 85", heard, 90);
         Media.Now = new Media.Track("Duas\r\n\r\nlinhas ", "Artista", true); sw.View.ShowMedia(); Is("título com quebra vira uma linha", sw.View.TitleShown, "Duas linhas");
         Media.Now = new Media.Track("Música com um nome bem comprido para testar o corte no fim", "Artista", true); sw.View.ShowMedia(); Shelf.Add(new[] { Environment.ProcessPath }); sw.View.ShowTools();
         for (int i = 0; i < 14; i++) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)(900 + i), Exe = "x" + i, Right = i < 3, Pinned = true, Image = Icons.Launcher() }); sw.View.ShowTray(); Is("fones: um botão por ícone do TrocaFone", sw.View.PhonesShown, 3);
         Pump(300); Is($"tudo cheio cabe em 1080 (pede {sw.View.Needs:0})", sw.View.Needs <= 1080, true); Shelf.Clear();
         Tray.Icons.RemoveAll(i => i.Right); sw.View.ShowTray(); sw.View.ShowSound((40, false), new(), new() { new("1", "Fones", true), new("2", "Caixa", false) }); Is("sem o TrocaFone: um botão por saída", sw.View.PhonesShown, 2);
+        sw.View.ShowSound((40, false), new(), new() { new("1", "Fones", true) }); Is("saída que sumiu sai do painel", sw.View.PhonesShown, 1);
+        Tray.Icons.Add(new TrayIcon { Hwnd = 950, Exe = "tf", Right = true, Pinned = true, Image = Icons.Launcher() }); sw.View.ShowTray(); Is("TrocaFone voltou", sw.View.PhonesShown, 1); Tray.Icons.RemoveAll(i => i.Right); sw.View.ShowTray(); Is("e saiu de novo", sw.View.PhonesShown, 1);
+        // Programa instalado com o Arquipélago aberto.
+        var ap = new Apps(true); int apN = ap.Index.Count; var kept = ap.Index; ap.Refresh(); Is("lista igual não muda nada", ap.Take(kept.ToList()), false);
+        Is("programa novo entra na lista", (ap.Take(kept.Append(new Entry("Zz Novo", "zz.novo", null)).ToList()), ap.Index.Count), (true, apN + 1)); var ns = new Search(kept); ns.SetText("zz novo"); Is("e a busca o acha", ns.Titles.FirstOrDefault(), "Zz Novo");
+        Is("nada se repete na dock depois disso", ap.Refresh() is var rl && rl.SelectMany(a => a.Windows).Count() == rl.SelectMany(a => a.Windows).Distinct().Count() && rl.Distinct().Count() == rl.Count, true); Is("leitura vazia é ignorada", (ap.Take(new()), ap.Index.Count), (false, apN + 1));
         // Modo Trabalho: projetos no Claude e no DeepSeek.
         Projects.ReadOnly = Clips.ReadOnly = true; Harness(live); pm.Choose(Mode.Trabalho); Pump(50); Is("sem projeto, explica o que fazer", (sw.View.ProjectsShown, Projects.All.Count), (1, 0));
         string tmp = Path.Combine(Path.GetTempPath(), "arquipelago-teste-" + Guid.NewGuid().ToString("N")); string A_(string n) { var d = Path.Combine(tmp, n); Directory.CreateDirectory(d); return d; }
@@ -376,6 +388,11 @@ static class Program
         string cut = Path.Combine(tmp, "Meu atalho.lnk"); dynamic wsh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); var ln = wsh.CreateShortcut(cut); ln.TargetPath = own; ln.Save(); Games.AddFile(cut); Is("aceita atalho", (Games.Recent.First(g => g.Name == "Meu atalho").Exe?.ToLowerInvariant(), sw.View.GamesShown), (own.ToLowerInvariant(), had + 3));
         foreach (var g in Games.Recent.Where(g => g.Mine).ToList()) Games.Remove(g); Is("tira os meus", sw.View.GamesShown, had);
         if (live.Index.FirstOrDefault(e => e.Name == "XIVLauncher") is { } xl) { Games.Add(xl); Is("acha o XIVLauncher entre os programas, com ícone", Icons.Load(Games.Recent.First(g => g.Name == "XIVLauncher").IconFrom) != null, true); Games.Remove(Games.Recent.First(g => g.Mine)); }
+        // Gravação segura e registro com limite.
+        string sf = Path.Combine(tmp, "s.json"); Apps.Save(sf, "um"); Apps.Save(sf, "dois é"); Is("grava por cima, sem sobras", (File.ReadAllText(sf), File.Exists(sf + ".novo")), ("dois é", false));
+        using (new FileStream(sf, FileMode.Open, FileAccess.Read, FileShare.Read)) Apps.Save(sf, "três"); Is("se não der para trocar, o antigo fica inteiro", (File.ReadAllText(sf), File.Exists(sf + ".novo")), ("dois é", false));
+        string lf = Path.Combine(tmp, "e.log"); File.WriteAllText(lf, new string('x', 600_000)); Apps.Log("erro", lf); Is("registro de erros não cresce sem fim", (new FileInfo(lf).Length < 100, File.Exists(lf + ".antigo")), (true, true));
+        var sp = Projects.Add(A_("Volta")); int seat = sp.Slot; Projects.Remove(sp); Is("projeto que volta retoma o seu endereço", Projects.Add(A_("Volta")).Slot, seat);
         try { Directory.Delete(tmp, true); } catch { }
         // A dock do monitor principal só tem os apps.
         var dk = new BarView(1000, Glass.Frost(Glass.Wallpaper(sr), 50), scr.h, live, true); Is("dock sem relógio nem bandeja", dk.Children.Count, 2);

@@ -56,7 +56,7 @@ static class DeepSeek
             var before = Windows(); Browse($"http://{host}/?token={token}"); if (!p.Started) { p.Started = true; Projects.Save(); }
             _ = Follow(p, before); return null;
         }
-        catch (Exception e) { try { File.AppendAllText(Path.Combine(Apps.Dir, "erros.log"), $"{DateTime.Now} {e.Message}\n"); } catch { } return "O DeepSeek não respondeu"; }
+        catch (Exception e) { Apps.Log(e.Message); return "O DeepSeek não respondeu"; }
     }
 
     static async Task<bool> Start()

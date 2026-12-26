@@ -21,7 +21,7 @@ sealed class Apps
 {
     public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "arquipelago");
     static readonly string PinFile = Path.Combine(Dir, "dock.json");
-    readonly List<Entry> index;
+    readonly List<Entry> index; // sempre a mesma lista: quem a guardou vê os programas novos
     public IReadOnlyList<Entry> Index => index;
     readonly Dictionary<string, DockApp> known = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<IntPtr, string> keyOf = new();
@@ -76,9 +76,56 @@ sealed class Apps
 
     void SavePins()
     {
-        if (readOnly) return;
-        Directory.CreateDirectory(Dir);
-        File.WriteAllText(PinFile, JsonSerializer.Serialize(pins, new JsonSerializerOptions { WriteIndented = true }));
+        if (!readOnly) Save(PinFile, JsonSerializer.Serialize(pins, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    /// <summary>Grava ao lado e só então troca: se o PC cair no meio, o arquivo antigo continua inteiro.</summary>
+    public static void Save(string file, string text)
+    {
+        string part = file + ".novo";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            using (var f = File.Create(part)) { f.Write(System.Text.Encoding.UTF8.GetBytes(text)); f.Flush(true); }
+            File.Move(part, file, true);
+        }
+        catch { try { File.Delete(part); } catch { } }
+    }
+
+    /// <summary>Anota um erro. O arquivo não passa de uns 500 KB, mais a cópia anterior.</summary>
+    public static void Log(object what, string file = null)
+    {
+        file ??= Path.Combine(Dir, "erros.log");
+        try { if (new FileInfo(file) is { Exists: true, Length: > 500_000 }) File.Move(file, file + ".antigo", true); File.AppendAllText(file, $"{DateTime.Now:s} {what}\n"); } catch { }
+    }
+
+    /// <summary>Programas ou jogos novos entraram na lista.</summary>
+    public static event Action Renewed;
+    /// <summary>Pede a releitura, no máximo uma por minuto.</summary>
+    public static Action Freshen = () => { };
+    DateTime renewed = DateTime.UtcNow; bool renewing;
+    public void Renew(bool games)
+    {
+        if (renewing || DateTime.UtcNow - renewed < TimeSpan.FromMinutes(1)) return;
+        renewing = true; var ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        var t = new Thread(() =>
+        {
+            List<Entry> fresh = null; bool more = false;
+            try { fresh = ReadIndex(); if (games && fresh.Count > 0) { var had = Games.All; Games.Load(fresh); more = !had.SequenceEqual(Games.All); } } catch { }
+            ui.BeginInvoke(() => { renewing = false; renewed = DateTime.UtcNow; bool other = Take(fresh); if (more) Games.Tell(); if (other || more) Renewed?.Invoke(); });
+        }) { IsBackground = true, Name = "programas" };
+        t.SetApartmentState(ApartmentState.STA); t.Start();
+    }
+
+    /// <summary>Troca a lista de programas. Falso se nada mudou.</summary>
+    public bool Take(List<Entry> fresh)
+    {
+        if (fresh == null || fresh.Count == 0 || fresh.SequenceEqual(index)) return false;
+        index.Clear(); index.AddRange(fresh);
+        // Cada janela volta a procurar o seu programa; quem estava sem nome e ícone certos é refeito.
+        keyOf.Clear(); foreach (var a in known.Values) a.Windows.Clear();
+        foreach (var a in known.Values.Where(a => !a.Launch.StartsWith("shell:") && index.Any(e => e.Id.Equals(a.Key, StringComparison.OrdinalIgnoreCase))).ToList()) known.Remove(a.Key);
+        return true;
     }
 
     Entry Find(string id, string exe)

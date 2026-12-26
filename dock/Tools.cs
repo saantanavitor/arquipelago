@@ -64,7 +64,7 @@ static class Prefs
     static Dictionary<string, bool> all;
     static Dictionary<string, bool> All { get { if (all == null) { try { all = JsonSerializer.Deserialize<Dictionary<string, bool>>(File.ReadAllText(FilePath)); } catch { } all ??= new(); } return all; } }
     public static bool Get(string k) => All.GetValueOrDefault(k);
-    public static void Set(string k, bool v) { All[k] = v; try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(FilePath, JsonSerializer.Serialize(All)); } catch { } }
+    public static void Set(string k, bool v) { All[k] = v; Apps.Save(FilePath, JsonSerializer.Serialize(All)); }
 }
 
 /// <summary>Aviso curto acima das ilhas. Não pega o foco nem o mouse.</summary>

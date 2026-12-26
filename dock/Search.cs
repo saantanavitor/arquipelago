@@ -55,6 +55,7 @@ sealed class Search : Panel
             else if (e.Key == Key.Enter && hits.Count > 0) { Go(at); e.Handled = true; }
         };
         Loaded += (_, _) => box.Focus();
+        Apps.Renewed += Update; Closed += (_, _) => Apps.Renewed -= Update;
         Update();
     }
 
@@ -186,7 +187,7 @@ sealed class Search : Panel
         if (h.Use != null)
         {
             uses[h.Use] = uses.GetValueOrDefault(h.Use) + 1;
-            try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(UseFile, JsonSerializer.Serialize(uses)); } catch { }
+            Apps.Save(UseFile, JsonSerializer.Serialize(uses));
         }
         Shut();
         h.Go();

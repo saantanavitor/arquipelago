@@ -28,8 +28,9 @@ sealed class Knob : Border
     /// <summary>Um passo da rodinha: 5 para cima ou para baixo.</summary>
     public void Turn(int way)
     {
-        touched = DateTime.UtcNow; level = Math.Clamp((level + way * 5) / 5 * 5, 0, 100);
-        if (mute && way > 0) { mute = false; silence(false); }
+        if (mute && way < 0) return; // baixar o que está mudo não pode fazer o som voltar
+        touched = DateTime.UtcNow; level = Math.Clamp(way > 0 ? (level / 5 + 1) * 5 : (level - 1) / 5 * 5, 0, 100);
+        if (mute) { mute = false; silence(false); }
         set(level); Draw();
     }
     // Logo depois de mexer, a leitura do Windows ainda pode ser a antiga.
@@ -289,7 +290,7 @@ sealed class SideView : Grid
         var pick = apps.Where(a => a.Path != "").OrderBy(Rank).ThenBy(a => a.Name).Take(5).ToList();
         var want = new List<string> { "geral" }; want.AddRange(pick.Select(a => Rank(a) + a.Path));
         foreach (var gone in rows.Keys.Except(want, StringComparer.OrdinalIgnoreCase).ToList()) { volumes.Children.Remove(rows[gone]); rows.Remove(gone); }
-        if (!rows.ContainsKey("geral")) rows["geral"] = new Knob(null, "\uE995", "Geral", Sound.Set, _ => Sound.ToggleMute());
+        if (!rows.ContainsKey("geral")) rows["geral"] = new Knob(null, "\uE995", "Geral", Sound.Set, Sound.Mute);
         foreach (var a in pick)
         {
             string k = Rank(a) + a.Path;
@@ -306,8 +307,10 @@ sealed class SideView : Grid
     public int PhonesShown => phones.Children.Count;
 
     // Sem o TrocaFone: um botão por saída do Windows, a em uso acesa.
+    string outSeen;
     void ShowOutputs()
     {
+        string now = string.Join("|", outs.Select(o => o.Id + o.Name + o.InUse)); if (now == outSeen && !phones.Children.Cast<Border>().Any(b => b.Tag is TrayIcon)) return; outSeen = now;
         phones.Children.Clear();
         foreach (var o in outs.OrderBy(o => o.Name))
         {
@@ -322,7 +325,7 @@ sealed class SideView : Grid
     {
         BarView.Fill(tray, Tray.Icons.Where(i => !i.Right && i.Pinned && !i.Hidden && i.Image != null).ToList()); trayCard.Visibility = tray.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         var on = Phones.ToList(); if (on.Count == 0) { ShowOutputs(); return; }
-        if (phones.Children.Cast<Border>().Any(b => b.Tag is not TrayIcon)) phones.Children.Clear();
+        if (phones.Children.Cast<Border>().Any(b => b.Tag is not TrayIcon)) phones.Children.Clear(); outSeen = null;
         BarView.Fill(phones, on, 28, 9);
     }
 
