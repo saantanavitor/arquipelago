@@ -38,40 +38,6 @@ static class Look
     }
 }
 
-/// <summary>Ilha de vidro: a mesma receita da dock.</summary>
-sealed class Island : Grid
-{
-    readonly ImageBrush frost;
-    readonly Size area;
-    readonly UIElement root;
-
-    public Island(UIElement content, ImageSource blurred, Size area, UIElement root, double height, Thickness pad)
-    {
-        this.area = area; this.root = root;
-        Height = height;
-        var r = new CornerRadius(height / 2);
-        frost = new ImageBrush(blurred) { ViewportUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
-        Children.Add(new Border { CornerRadius = r, Background = Look.B(8, 9, 14), Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Opacity = .38 } });
-        Children.Add(new Border { CornerRadius = r, Background = frost });
-        Children.Add(new Border { CornerRadius = r, Background = new LinearGradientBrush(Color.FromArgb(125, 34, 36, 50), Color.FromArgb(165, 16, 17, 26), 90) });
-        Children.Add(new Border { CornerRadius = r, BorderThickness = new Thickness(1), BorderBrush = new LinearGradientBrush(Color.FromArgb(95, 255, 255, 255), Color.FromArgb(24, 255, 255, 255), 90), Padding = pad, Child = content });
-        LayoutUpdated += (_, _) => Align();
-    }
-
-    // O vidro mostra o pedaço do papel de parede que está mesmo atrás da ilha.
-    void Align()
-    {
-        if (!IsLoaded && ActualWidth == 0) return;
-        try
-        {
-            var p = TranslatePoint(default, root);
-            var v = new Rect(-p.X, -p.Y, area.Width, area.Height);
-            if (frost.Viewport != v) frost.Viewport = v;
-        }
-        catch { }
-    }
-}
-
 /// <summary>Painel que abre sob a barra e fecha ao clicar fora ou com Esc.</summary>
 class Panel : Window
 {

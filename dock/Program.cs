@@ -14,7 +14,7 @@ static class Program
     {
         if (args.Length >= 2 && args[0] == "--foto") { Photo(args[1], args.Length > 2 ? double.Parse(args[2]) : -1); return; }
 
-        if (args.Length >= 2 && args[0] == "--foto-barra") { PhotoBar(args[1], args.Length > 2 ? args[2] : ""); return; }
+        if (args.Length >= 2 && args[0] == "--foto-barra") { PhotoBar(args[1]); return; }
         if (args.Length >= 2 && args[0] == "--conferir") { Check(args[1]); return; }
 
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Arquipelago.Fechar");
@@ -54,7 +54,6 @@ static class Program
         foreach (var b in bars) b.Show();
         OpenSearch(app, apps, test);
         void Each(Action<BarView> a) => app.Dispatcher.BeginInvoke(() => { foreach (var b in bars) a(b.View); });
-        Media.Changed += () => Each(v => v.ShowMedia());
         Media.Start();
         Tray.Changed += () => Each(v => v.ShowTray());
         if (!test) Tray.Start(app.Dispatcher); // só pode haver uma bandeja por vez
@@ -63,8 +62,7 @@ static class Program
         pulse.Tick += (_, _) =>
         {
             bool slow = beat++ % 4 == 0;
-            if (slow) { BarView.LastCpu = Stats.Cpu(); BarView.LastMem = Stats.Memory(); }
-            foreach (var b in bars) { b.View.ShowClock(); b.View.ShowVolume(); if (slow) b.View.ShowStats(); }
+            foreach (var b in bars) { b.View.ShowClock(); b.View.ShowVolume(); if (slow) b.View.ShowBattery(); }
         };
         pulse.Start();
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -121,21 +119,18 @@ static class Program
     }
 
     // Barra e painéis de verdade sobre o papel de parede, sem abrir nada na tela. Os ícones da bandeja são de exemplo.
-    static void PhotoBar(string file, string query)
+    static void PhotoBar(string file)
     {
         var mon = Native.Monitors().First(m => (m.i.Flags & 1) != 0);
         var r = mon.i.Monitor;
         var wall = Glass.Wallpaper(r);
-        Media.Start(); Stats.Cpu(); Thread.Sleep(1500);
-        BarView.LastCpu = Stats.Cpu(); BarView.LastMem = Stats.Memory();
+        Media.Start(); Thread.Sleep(1500);
         var apps = new Apps(true);
-        foreach (var a in apps.Refresh().Where(a => a.Icon != null).Take(6)) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)Tray.Icons.Count, Exe = a.Key, Image = a.Icon, Pinned = Tray.Icons.Count < 3 });
+        foreach (var a in apps.Refresh().Where(a => a.Icon != null).Take(6)) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)Tray.Icons.Count, Exe = a.Key, Image = a.Icon, Pinned = Tray.Icons.Count < 1 });
         var bar = Draw(new BarView(r.Width, Glass.Frost(wall, (int)BarView.H, true), mon.h), r.Width, BarView.H);
-        var search = new Search(apps.Index); search.SetText(query);
         var cards = new (Panel p, double x, double y)[]
         {
-            (new Panel("a", new Calendar(), 292), r.Width / 2 - 170, 40), (new Panel("b", new SoundPanel(), 300), r.Width - 640, 40), (new Panel("c", new PowerPanel(), 220), r.Width - 280, 40),
-            (new Panel("d", new TrayGrid(), 236), r.Width - 640, 400), (search, 20, 60),
+            (new Panel("a", new Calendar(), 292), r.Width - 700, BarView.Line), (new Panel("b", new ControlPanel(), 320), r.Width - 356, BarView.Line),
         };
         var v = new DrawingVisual();
         using (var d = v.RenderOpen())
@@ -164,12 +159,12 @@ static class Program
         var search = new Search(new Apps(true).Index);
         foreach (var q in new[] { "brave", "calc", "som", "desligar", "fp", "2+2", "configuracoes" }) { search.SetText(q); o.Add($"busca \"{q}\": {string.Join(" | ", search.Titles)}"); }
         o.Add($"som: {Sound.Read()} saídas: {string.Join(" | ", Sound.Outputs().Select(s => s.Name + (s.InUse ? "*" : "")))}");
-        Media.Start(); Stats.Cpu(); Thread.Sleep(1500);
-        o.Add($"música: {(Media.Now == null ? "nenhuma" : "encontrada")}  cpu {Stats.Cpu()}% memória {Stats.Memory()}% bateria {Stats.Battery()?.ToString() ?? "não tem"}");
+        Media.Start(); Thread.Sleep(1500);
+        o.Add($"música: {(Media.Now == null ? "nenhuma" : "encontrada")} bateria {Stats.Battery()?.ToString() ?? "não tem"}");
         // Painéis abertos de verdade. Rodar numa área de trabalho oculta, para não tirar o foco de ninguém.
         void Pump(int ms) { var f = new DispatcherFrame(); var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) }; t.Tick += (_, _) => { t.Stop(); f.Continue = false; }; t.Start(); Dispatcher.PushFrame(f); }
         var index = new Apps(true).Index;
-        foreach (var (name, make) in new (string, Func<Panel>)[] { ("busca", () => new Search(index)), ("relógio", () => new Panel("r", new Calendar(), 292)), ("som", () => new Panel("s", new SoundPanel(), 300)), ("bandeja", () => new Panel("b", new TrayGrid(), 236)), ("energia", () => new Panel("e", new PowerPanel(), 220)) })
+        foreach (var (name, make) in new (string, Func<Panel>)[] { ("busca", () => new Search(index)), ("relógio", () => new Panel("r", new Calendar(), 292)), ("controles", () => new Panel("c", new ControlPanel(), 320)) })
             try
             {
                 var p = make(); p.Open(960, 40, 0, 1920); Pump(150);

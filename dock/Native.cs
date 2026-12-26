@@ -28,9 +28,6 @@ static class Native
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, int f);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateWindowEx(int ex, string c, string t, int s, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr l);
-    [DllImport("user32.dll")] public static extern bool DestroyWindow(IntPtr h);
-    [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr h, int key, byte alpha, int f);
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, int mod, int key);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int c);
