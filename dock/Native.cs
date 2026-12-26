@@ -68,6 +68,10 @@ static class Native
     public static string ExeOf(IntPtr h)
     {
         GetWindowThreadProcessId(h, out int pid);
+        return ExeOfPid(pid);
+    }
+    public static string ExeOfPid(int pid)
+    {
         IntPtr p = OpenProcess(0x1000, false, pid); // só consulta: o mínimo de acesso possível
         if (p == IntPtr.Zero) return null;
         try { var s = new StringBuilder(1024); int n = 1024; return QueryFullProcessImageName(p, 0, s, ref n) ? s.ToString() : null; }

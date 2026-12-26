@@ -20,6 +20,13 @@ static class Look
     public static TextBlock Glyph(string s, double size = 14, Brush color = null) => new()
     { Text = s, FontFamily = Symbols, FontSize = size, Foreground = color ?? Fg, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
 
+    /// <summary>Telinha com o pedaço que a janela vai ocupar.</summary>
+    public static FrameworkElement Slot(double x, double part) => new Border
+    {
+        Width = 24, Height = 17, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1.4), BorderBrush = Accent, Padding = new Thickness(1.6), VerticalAlignment = VerticalAlignment.Center,
+        Child = new Border { Width = 18 * part, CornerRadius = new CornerRadius(1.5), Background = Accent, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(18 * x, 0, 0, 0) },
+    };
+
     /// <summary>Área clicável com realce suave ao passar o mouse.</summary>
     public static Border Button(UIElement content, Action click, Thickness? pad = null, double radius = 10)
     {
@@ -29,6 +36,8 @@ static class Look
         if (click != null) b.MouseLeftButtonUp += (_, e) => { e.Handled = true; click(); };
         return b;
     }
+
+    public static TextBox Input(double size) => new() { Background = null, BorderThickness = new Thickness(0), Foreground = Fg, CaretBrush = Fg, FontFamily = Text, FontSize = size, VerticalAlignment = VerticalAlignment.Center };
 
     public static StackPanel Row(params UIElement[] items)
     {
@@ -80,6 +89,9 @@ class Panel : Window
     readonly object owner;
     protected readonly Border Card;
     bool closing;
+    /// <summary>Não fecha ao perder o foco: um arquivo está sendo arrastado para fora.</summary>
+    protected bool Hold;
+    public static bool IsOpen(object owner) => Equals(current?.owner, owner);
 
     public Panel(object owner, UIElement content, double width)
     {
@@ -94,7 +106,7 @@ class Panel : Window
             Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 8, Direction = 270, Opacity = .5 },
         };
         Content = Card;
-        Deactivated += (_, _) => Shut();
+        Deactivated += (_, _) => { if (!Hold) Shut(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Shut(); } };
         SourceInitialized += (_, _) => { var h = new System.Windows.Interop.WindowInteropHelper(this).Handle; Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x80); };
     }

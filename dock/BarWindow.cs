@@ -18,6 +18,8 @@ sealed class BarView : Grid
     public readonly AppRow Row;
     static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-BR");
     readonly TextBlock clock = Look.Label("", 13), date = Look.Label("", 13, false), volIcon = Look.Glyph("\uE995", 15), bat = Look.Label("", 12.5, false), batIcon = Look.Glyph("\uE83F", 16);
+    readonly TextBlock shelfCount = Look.Label("", 13);
+    readonly Border awake;
     readonly StackPanel pinned = Look.Row(), others = Look.Row();
     readonly UIElement battery;
     readonly IntPtr monitor;
@@ -47,17 +49,31 @@ sealed class BarView : Grid
         vb.MouseRightButtonUp += (_, _) => { Sound.ToggleMute(); ShowVolume(); };
         vb.MouseWheel += (_, e) => { if (Sound.Read() is { } v) Sound.Set(v.level + (e.Delta > 0 ? 2 : -2)); ShowVolume(); };
 
+        awake = Look.Button(Look.Glyph("\uEC32", 15, Look.Accent), () => Awake.On = false, T(8, 8), 9); awake.ToolTip = "O PC não vai dormir. Clique para desligar";
+        Border sb = null;
+        shelfCount.Margin = new Thickness(8, 0, 0, 0);
+        sb = Look.Button(Look.Row(Look.Glyph("\uE8B7", 15), shelfCount), () => OpenPanel(new ShelfPanel(), sb), T(9, 8), 9); sb.ToolTip = "Prateleira de arquivos";
         Island Make(UIElement c, Thickness p) => new(c, frost, new Size(width, H), this, IslandH, p) { VerticalAlignment = VerticalAlignment.Center };
         Row = new AppRow(apps);
         var middle = Make(Row, T(5, 0)); middle.HorizontalAlignment = HorizontalAlignment.Center;
         var programs = Make(others, T(7, 0));
-        var end = Make(Look.Row(pinned, vb, cb), T(5, 0)); end.Margin = new Thickness(8, 0, 0, 0);
-        islands = new[] { middle, programs, end };
-        var right = Look.Row(programs, end);
+        var end = Make(Look.Row(pinned, awake, vb, cb), T(5, 0)); end.Margin = new Thickness(8, 0, 0, 0);
+        var shelf = Make(sb, T(5, 0)); shelf.Margin = new Thickness(0, 0, 8, 0);
+        islands = new[] { middle, programs, end, shelf };
+        foreach (var i in islands) Shelf.Accept(i);
+        var right = Look.Row(shelf, programs, end);
         right.HorizontalAlignment = HorizontalAlignment.Right; right.Margin = new Thickness(0, 0, 10, 0);
         Children.Add(ground); Children.Add(middle); Children.Add(right);
         LayoutUpdated += (_, _) => Report();
-        ShowClock(); ShowBattery(); ShowVolume(); ShowTray();
+        ShowClock(); ShowBattery(); ShowVolume(); ShowTray(); ShowTools();
+    }
+
+    /// <summary>A prateleira só aparece com arquivos nela, e a xícara só com o "não dormir" ligado.</summary>
+    public void ShowTools()
+    {
+        awake.Visibility = Awake.On ? Visibility.Visible : Visibility.Collapsed;
+        islands[3].Visibility = Shelf.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        shelfCount.Text = Shelf.Files.Count.ToString();
     }
 
     public static void Run(string f) { try { Process.Start(new ProcessStartInfo(f) { UseShellExecute = true }); } catch { } }
@@ -188,7 +204,28 @@ sealed class ControlPanel : StackPanel
         outName.TextTrimming = TextTrimming.CharacterEllipsis; outName.MaxWidth = 230;
         var pick = Look.Button(Ends(outName, arrow), () => Toggle(outs, arrow), new(6, 6, 6, 6), 8); pick.Margin = new Thickness(-4, 6, -4, -6);
         var sound = new StackPanel(); sound.Children.Add(track); sound.Children.Add(pick); sound.Children.Add(outs); outs.Margin = new Thickness(-4, 8, -4, -4);
+        var mixTurn = Look.Glyph("\uE70D", 9, Look.Dim); var mix = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 8, 0, 0) };
+        var mixer = Look.Button(Ends(Look.Label("Volume por programa", 12.5, false, Look.Dim), mixTurn), () => { Mix(mix); Toggle(mix, mixTurn); }, new(6, 6, 6, 6), 8); mixer.Margin = new Thickness(-4, 6, -4, -6);
+        sound.Children.Add(mixer); sound.Children.Add(mix);
+        OpenMix = () => { Mix(mix); Toggle(mix, mixTurn); };
         Children.Add(Card(sound));
+
+        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Margin = new Thickness(-3, 0, -3, 10) };
+        Border Tile(string icon, string text, Action go)
+        {
+            var l = Look.Label(text, 11, false); l.HorizontalAlignment = HorizontalAlignment.Center; l.Margin = new Thickness(0, 7, 0, 0);
+            var s = new StackPanel(); s.Children.Add(Look.Glyph(icon, 17)); s.Children.Add(l);
+            var b = new Border { CornerRadius = new CornerRadius(14), Background = Look.B(255, 255, 255, 16), Margin = new Thickness(3, 0, 3, 0), Child = Look.Button(s, go, new Thickness(2, 11, 2, 10), 14) };
+            tiles.Children.Add(b); return b;
+        }
+        Border stay = null;
+        void Lit() => stay.Background = Awake.On ? Look.B(116, 126, 255, 150) : Look.B(255, 255, 255, 16);
+        stay = Tile("\uEC32", "Não dormir", () => { Awake.On = !Awake.On; Lit(); }); Lit();
+        void Open(Panel p) { Panel.ShutAll(); Tools.Center(p); }
+        Tile("\uE8C8", "Copiados", () => Open(new ClipsPanel()));
+        Tile("\uE8C6", "Ler da tela", Grab.Start);
+        Tile("\uE8B7", "Prateleira", () => Open(new ShelfPanel()));
+        Children.Add(tiles);
 
         var hidden = Card(null); hidden.Child = new TrayGrid(); hidden.Visibility = Tray.Icons.Any(i => !i.Pinned && !i.Hidden) ? Visibility.Visible : Visibility.Collapsed; Children.Add(hidden);
 
@@ -200,6 +237,36 @@ sealed class ControlPanel : StackPanel
         void Media_() => Dispatcher.BeginInvoke(ShowMedia);
         Loaded += (_, _) => Media.Changed += Media_;
         Unloaded += (_, _) => Media.Changed -= Media_;
+    }
+
+    public Action OpenMix; // só para fotos
+
+    static void Mix(StackPanel to)
+    {
+        to.Children.Clear();
+        var all = Sound.Apps();
+        if (all.Count == 0) to.Children.Add(Look.Label("Nenhum programa com som agora", 12.5, false, Look.Dim));
+        foreach (var a in all) to.Children.Add(MixRow(a));
+    }
+
+    public static UIElement MixRow(Sound.App a)
+    {
+        bool mute = a.Mute; int level = a.Level;
+        var name = Look.Label(a.Name, 12.5, false); name.TextTrimming = TextTrimming.CharacterEllipsis;
+        FrameworkElement pic = a.Path == "" ? Look.Glyph("\uE7F5", 15, Look.Dim) : new Image { Source = Icons.Load(a.Path), Width = 20, Height = 20 };
+        if (pic is Image) RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
+        var bar = new Border { HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(4), Background = Look.Accent, Height = 8 };
+        var rail = new Grid { Height = 18, Background = Brushes.Transparent, Children = { new Border { CornerRadius = new CornerRadius(4), Background = Look.Hover, Height = 8 }, bar } };
+        void Show() { bar.Width = Math.Max(0, rail.ActualWidth * level / 100); rail.Opacity = mute ? .35 : 1; }
+        void Set(int v) { level = Math.Clamp(v, 0, 100); if (level > 0) mute = false; Sound.SetApp(a.Path, level); Show(); }
+        void Drag(MouseEventArgs e) => Set((int)Math.Round(e.GetPosition(rail).X / rail.ActualWidth * 100));
+        rail.MouseLeftButtonDown += (_, e) => { rail.CaptureMouse(); Drag(e); }; rail.MouseMove += (_, e) => { if (rail.IsMouseCaptured) Drag(e); }; rail.MouseLeftButtonUp += (_, _) => rail.ReleaseMouseCapture();
+        rail.MouseWheel += (_, e) => { Set(level + (e.Delta > 0 ? 4 : -4)); e.Handled = true; }; rail.SizeChanged += (_, _) => Show();
+        var g = new Grid { Margin = new Thickness(0, 3, 2, 5) }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+        var btn = Look.Button(pic, () => { mute = !mute; Sound.MuteApp(a.Path, mute); Show(); }, new Thickness(5), 8); btn.ToolTip = "Mudo"; btn.HorizontalAlignment = HorizontalAlignment.Left; btn.VerticalAlignment = VerticalAlignment.Center;
+        var s = new StackPanel { Children = { name, rail } }; Grid.SetColumn(s, 1);
+        g.Children.Add(btn); g.Children.Add(s);
+        return g;
     }
 
     static void Toggle(UIElement e, TextBlock a) { bool on = e.Visibility != Visibility.Visible; e.Visibility = on ? Visibility.Visible : Visibility.Collapsed; a.Text = on ? "\uE70E" : "\uE70D"; }

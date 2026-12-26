@@ -28,7 +28,7 @@ sealed class Search : Panel
         ("Data e hora", "dateandtime"), ("Conta e senha", "signinoptions"), ("Privacidade", "privacy"), ("Impressoras", "printers"), ("Sobre o PC", "about"), ("Luz noturna", "nightlight"), ("Modo de jogo", "gaming-gamemode"), ("VPN", "network-vpn"),
     };
 
-    readonly TextBox box = new() { Background = null, BorderThickness = new Thickness(0), Foreground = Look.Fg, CaretBrush = Look.Fg, FontFamily = Look.Text, FontSize = 20, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBox box = Look.Input(20);
     readonly TextBlock hint = Look.Label("Buscar apps, arquivos, contas…", 20, false, Look.B(255, 255, 255, 90));
     readonly StackPanel list = new() { Margin = new Thickness(0, 8, 0, 0) };
     readonly DispatcherTimer files = new() { Interval = TimeSpan.FromMilliseconds(180) };
@@ -64,7 +64,7 @@ sealed class Search : Panel
 
     static Dictionary<string, int> Load() { try { if (File.Exists(UseFile)) return JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(UseFile)); } catch { } return new(); }
 
-    static string Plain(string s)
+    public static string Plain(string s)
     {
         var b = new StringBuilder();
         foreach (char c in s.ToLowerInvariant().Normalize(NormalizationForm.FormD)) if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) b.Append(c);
@@ -108,7 +108,13 @@ sealed class Search : Panel
             }
             foreach (var (name, uri) in Settings) if (Match(name, q) is > 0 and var s) hits.Add(new Hit { Title = name, Sub = "Configurações do Windows", Glyph = "\uE713", Score = s - 12, Go = () => BarView.Run("ms-settings:" + uri) });
             foreach (var o in PowerPanel.All) if (Match(o.name, q) is > 0 and var s) hits.Add(new Hit { Title = o.name, Sub = o.ask ? "Pede confirmação" : "Comando", Glyph = o.icon, Score = s - 14, Ask = o.ask, Go = () => PowerPanel.Do(o.file, o.args) });
-            hits = hits.OrderByDescending(h => h.Score).Take(6).Concat(found).ToList();
+            foreach (var o in Tools.All) if (Match(o.name, q) is > 0 and var s) hits.Add(new Hit { Title = o.name, Sub = o.sub, Glyph = o.icon, Score = Math.Floor(s / 10) * 10 - 6 /* notas iguais mantêm a ordem da lista */, Go = o.go });
+            foreach (var c in Clips.Fixed)
+            {
+                double s = c.Name != null ? Match(c.Name, q) + 10 : q.Length >= 3 && Plain(c.Text).Contains(q) ? 45 : 0;
+                if (s > 10) hits.Add(new Hit { Title = c.Name ?? c.Text.Trim().Split('\n')[0].Trim(), Sub = "Texto pronto · Enter copia", Glyph = "\uE8C8", Score = s, Go = () => { if (Clips.Copy(c)) Toast.Say("Copiado. É só colar com Ctrl + V", "\uE8C8"); } });
+            }
+            hits = hits.OrderByDescending(h => h.Score).Take(7).Concat(found).ToList();
             hits.Add(new Hit { Title = $"Pesquisar “{text}” no Google", Sub = "Abre no navegador", Glyph = "\uE774", Go = () => BarView.Run("https://www.google.com/search?q=" + Uri.EscapeDataString(text)) });
         }
         at = Math.Clamp(at, 0, Math.Max(0, hits.Count - 1));
@@ -159,9 +165,9 @@ sealed class Search : Panel
             int k = n; var h = hits[n];
             var g = new Grid { Height = 36 };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) }); g.ColumnDefinitions.Add(new ColumnDefinition());
-            FrameworkElement pic = h.Glyph != null ? Look.Glyph(h.Glyph, 18, Look.Accent) : new Image { Source = IconFor(h.IconPath), Width = 32, Height = 32 };
+            FrameworkElement pic = h.Glyph?.StartsWith("snap:") == true && h.Glyph.Split(':') is var z ? Look.Slot(double.Parse(z[1], CultureInfo.InvariantCulture), double.Parse(z[2], CultureInfo.InvariantCulture)) : h.Glyph != null ? Look.Glyph(h.Glyph, 18, Look.Accent) : new Image { Source = IconFor(h.IconPath), Width = 32, Height = 32 };
             if (pic is Image) RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
-            pic.HorizontalAlignment = HorizontalAlignment.Left; if (h.Glyph != null) pic.Margin = new Thickness(7, 0, 0, 0);
+            pic.HorizontalAlignment = HorizontalAlignment.Left; if (h.Glyph != null) pic.Margin = new Thickness(h.Glyph.Length > 1 ? 4 : 7, 0, 0, 0);
             var title = Look.Label(k == at && sure ? "Enter de novo para confirmar: " + h.Title : h.Title, 14, true, k == at && sure ? Look.Warn : null); title.TextTrimming = TextTrimming.CharacterEllipsis;
             var sub = Look.Label(h.Sub, 11.5, false, Look.Dim); sub.TextTrimming = TextTrimming.CharacterEllipsis;
             var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; tx.Children.Add(title); tx.Children.Add(sub); Grid.SetColumn(tx, 1);

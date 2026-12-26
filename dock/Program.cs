@@ -15,6 +15,8 @@ static class Program
         if (args.Length >= 2 && args[0] == "--foto-barra") { PhotoBar(args[1], args[2..]); return; }
         if (args.Length >= 2 && args[0] == "--foto-previa") { PhotoPreview(args[1..]); return; }
         if (args.Length >= 2 && args[0] == "--conferir") { Check(args[1]); return; }
+        if (args.Length >= 2 && args[0] == "--conferir-ferramentas") { Proof.Check(args[1]); return; }
+        if (args.Length >= 2 && args[0] == "--foto-ferramentas") { Proof.Photos(args[1], args[2..]); return; }
 
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Arquipelago.Fechar");
         if (args.Contains("--fechar")) { stop.Set(); Thread.Sleep(1200); Taskbar.Restore(); return; } // devolve a barra mesmo se o programa travou
@@ -40,13 +42,14 @@ static class Program
             System.Diagnostics.Process.GetCurrentProcess().Kill();
         }
         AppRow.Quit = Quit;
-        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); foreach (var b in bars) b.Update(list, front, apps.Order); if (!test) Taskbar.Apply(); }
+        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); Snap.See(front); foreach (var b in bars) b.Update(list, front, apps.Order); if (!test) Taskbar.Apply(); }
         Refresh();
         foreach (var b in bars) b.Show();
         OpenSearch(app, apps, test);
         void Each(Action<BarView> a) => app.Dispatcher.BeginInvoke(() => { foreach (var b in bars) a(b.View); });
         Media.Start();
         Tray.Changed += () => Each(v => v.ShowTray());
+        Awake.Changed += () => Each(v => v.ShowTools()); Shelf.Changed += () => Each(v => v.ShowTools());
         if (!test) Tray.Start(app.Dispatcher); // só pode haver uma bandeja por vez
         int beat = 0;
         var pulse = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -84,15 +87,17 @@ static class Program
     {
         BarView.Search = () =>
         {
-            Native.GetCursorPos(out var c);
-            var m = Native.Monitors().OrderByDescending(m => c.X >= m.i.Monitor.Left && c.X < m.i.Monitor.Right && c.Y >= m.i.Monitor.Top && c.Y < m.i.Monitor.Bottom).First();
-            Native.GetDpiForMonitor(m.h, 0, out int dpi, out _);
-            double k = dpi / 96.0; var r = m.i.Monitor;
-            new Search(apps.Index).Open((r.Left + r.Right) / 2 / k, (r.Top + r.Height * .18) / k, r.Left / k, r.Right / k);
+            Tools.Center(new Search(apps.Index));
         };
         if (test) return;
         var src = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("Arquipelago atalho") { ParentWindow = new IntPtr(-3), WindowStyle = 0, ExtendedWindowStyle = 0x8000000 /* nunca pega o foco */ });
-        src.AddHook((IntPtr _, int m, IntPtr _, IntPtr _, ref bool done) => { if (m == 0x312) { done = true; BarView.Search(); } return IntPtr.Zero; });
+        src.AddHook((IntPtr _, int m, IntPtr w, IntPtr _, ref bool done) =>
+        {
+            if (m == 0x312) { done = true; if (!Tools.Hotkey((int)w)) BarView.Search(); }
+            else if (m == 0x31D) { done = true; Clips.Changed(); }
+            return IntPtr.Zero;
+        });
+        Tools.Register(src.Handle); Clips.Listen(src.Handle);
         // Se outro programa ainda segura a tecla, tenta de novo até ela ficar livre.
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         t.Tick += (_, _) => { if (Native.RegisterHotKey(src.Handle, 1, 0x4000, 0x87)) t.Stop(); };
