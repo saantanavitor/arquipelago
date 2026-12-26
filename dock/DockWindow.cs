@@ -17,7 +17,6 @@ sealed class DockWindow : Window
     readonly IntPtr monitor;
     readonly Native.RECT mon;
     IntPtr hwnd, lastFront;
-    bool covered;
 
     public DockWindow(IntPtr monitor, Native.RECT mon, double scale, Apps apps, int offset = 0)
     {
@@ -59,7 +58,8 @@ sealed class DockWindow : Window
         // Vale a janela que está por cima neste monitor, mesmo que você esteja usando o outro.
         var top = apps.Order.FirstOrDefault(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor);
         bool full = FullScreen(front) || FullScreen(top);
-        if (full != covered) { covered = full; Visibility = full ? Visibility.Hidden : Visibility.Visible; }
+        // Compara com o estado real da janela: seja qual for o motivo de ela ter sumido, ela volta.
+        if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8);
     }
 
     // Jogo ou vídeo em tela cheia neste monitor.
