@@ -12,7 +12,7 @@ namespace Arquipelago;
 sealed class TrayIcon
 {
     public uint Hwnd, Id, Callback, Version;
-    public string Exe, Tip; public bool Hidden, Pinned;
+    public string Exe, Tip; public bool Hidden, Pinned, Right;
     public BitmapSource Image;
     public string Key => $"{Hwnd}:{Id}";
 }
@@ -29,6 +29,8 @@ static class Tray
     public static readonly ConcurrentDictionary<(string key, IntPtr monitor), Native.RECT> Rects = new();
 
     static readonly string PinFile = Path.Combine(Apps.Dir, "bandeja.json");
+    static readonly string RightFile = Path.Combine(Apps.Dir, "bandeja-direita.json");
+    static HashSet<string> right = new(StringComparer.OrdinalIgnoreCase); // programas ao lado do som; os demais ficam à esquerda
     static Dictionary<string, bool> pins = new(StringComparer.OrdinalIgnoreCase);
     static Dispatcher ui;
     static IntPtr hwnd, real;
@@ -39,6 +41,7 @@ static class Tray
     {
         ui = d;
         try { if (File.Exists(PinFile)) pins = new(JsonSerializer.Deserialize<Dictionary<string, bool>>(File.ReadAllText(PinFile)), StringComparer.OrdinalIgnoreCase); } catch { }
+        try { if (File.Exists(RightFile)) right = new(JsonSerializer.Deserialize<string[]>(File.ReadAllText(RightFile)), StringComparer.OrdinalIgnoreCase); } catch { }
         var t = new Thread(Loop) { IsBackground = true, Name = "bandeja" };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
@@ -56,12 +59,25 @@ static class Tray
         hwnd = CreateWindowEx(0x88 /* topmost, tool */, "Shell_TrayWnd", null, unchecked((int)0x80000000), 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, c.hInstance, IntPtr.Zero);
         Front();
         SetTimer(hwnd, (IntPtr)1, 200, IntPtr.Zero);
-        SendNotifyMessage((IntPtr)0xFFFF, Taskbar.Created, IntPtr.Zero, IntPtr.Zero); // pede os ícones de novo a todos
+        Ask();
         while (GetMessage(out var m, IntPtr.Zero, 0, 0) > 0) DispatchMessage(ref m);
     }
 
     // Precisa ser a primeira com esse nome para receber os avisos.
-    static void Front() => Native.SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13);
+    /// <summary>Pede os ícones de novo a todos os programas. Preciso depois de Aside: avisos dados naquele instante não passam por aqui.</summary>
+    public static void Ask() { if (hwnd != IntPtr.Zero) SendNotifyMessage((IntPtr)0xFFFF, Taskbar.Created, IntPtr.Zero, IntPtr.Zero); }
+
+    static volatile bool aside;
+    static void Front() { if (!aside) Native.SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+
+    /// <summary>Tira a nossa janela da frente por um instante, para o pedido chegar direto à barra verdadeira.</summary>
+    public static void Aside(Action a)
+    {
+        if (hwnd == IntPtr.Zero) { a(); return; }
+        aside = true;
+        try { Native.SetWindowPos(hwnd, new IntPtr(1), 0, 0, 0, 0, 0x13); a(); }
+        finally { aside = false; Front(); }
+    }
 
     static IntPtr Proc(IntPtr h, int m, IntPtr w, IntPtr l)
     {
@@ -112,6 +128,7 @@ static class Tray
             {
                 if (msg == 4) return;
                 Icons.Add(i = new TrayIcon { Hwnd = owner, Id = id, Exe = exe });
+                i.Right = right.Contains(Path.GetFileName(exe));
                 i.Pinned = !pins.TryGetValue(exe, out bool b) || b; // todos à vista, menos os que o usuário tirou
             }
             if (msg == 4) { i.Version = ver; return; }
@@ -142,6 +159,15 @@ static class Tray
         foreach (var x in Icons.Where(x => x.Exe == i.Exe)) x.Pinned = on;
         pins[i.Exe] = on;
         try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(PinFile, JsonSerializer.Serialize(pins, new JsonSerializerOptions { WriteIndented = true })); } catch { }
+        Changed?.Invoke();
+    }
+
+    public static void ToggleSide(TrayIcon i)
+    {
+        string n = Path.GetFileName(i.Exe);
+        if (!right.Remove(n)) right.Add(n);
+        foreach (var x in Icons) x.Right = right.Contains(Path.GetFileName(x.Exe));
+        try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(RightFile, JsonSerializer.Serialize(right)); } catch { }
         Changed?.Invoke();
     }
 

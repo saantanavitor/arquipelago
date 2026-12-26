@@ -18,9 +18,11 @@ sealed class BarView : Grid
     public const double Line = 30;
     static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-BR");
     readonly TextBlock clock = Look.Label("", 13), date = Look.Label("", 13, false), volIcon = Look.Glyph("\uE995", 15), bat = Look.Label("", 12.5, false), batIcon = Look.Glyph("\uE83F", 16);
-    readonly StackPanel pinned = Look.Row();
+    readonly StackPanel pinned = Look.Row(), left = Look.Row();
     readonly UIElement battery;
     readonly IntPtr monitor;
+    readonly ImageBrush frostBrush;
+    public ImageSource Frost { set => frostBrush.ImageSource = value; }
 
     public Action<Panel, FrameworkElement> OpenPanel = (_, _) => { };
     public static Action Search = () => { };
@@ -41,13 +43,15 @@ sealed class BarView : Grid
         vb.MouseWheel += (_, e) => { if (Sound.Read() is { } v) Sound.Set(v.level + (e.Delta > 0 ? 2 : -2)); ShowVolume(); };
 
         Children.Add(new Border { Height = Line, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true,
-            Background = new ImageBrush(frost) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, width, H), Stretch = Stretch.Fill } });
+            Background = frostBrush = new ImageBrush(frost) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, width, H), Stretch = Stretch.Fill } });
         Children.Add(new Border { Height = Line, VerticalAlignment = VerticalAlignment.Top, Background = Look.B(16, 17, 26, 120) });
         var right = Look.Row(pinned, vb, cb);
         right.Height = Line; right.HorizontalAlignment = HorizontalAlignment.Right; right.VerticalAlignment = VerticalAlignment.Top; right.Margin = new Thickness(0, 0, 8, 0);
         pinned.Margin = new Thickness(0, 0, 4, 0);
+        left.Height = Line; left.HorizontalAlignment = HorizontalAlignment.Left; left.VerticalAlignment = VerticalAlignment.Top; left.Margin = new Thickness(8, 0, 0, 0);
+        Children.Add(left);
         Children.Add(right);
-        pinned.LayoutUpdated += (_, _) => Report();
+        LayoutUpdated += (_, _) => Report();
         ShowClock(); ShowBattery(); ShowVolume(); ShowTray();
     }
 
@@ -79,17 +83,20 @@ sealed class BarView : Grid
 
     public void ShowTray()
     {
-        var on = Tray.Icons.Where(i => i.Pinned && !i.Hidden && i.Image != null).ToList();
-        while (pinned.Children.Count > on.Count) pinned.Children.RemoveAt(pinned.Children.Count - 1);
-        while (pinned.Children.Count < on.Count) pinned.Children.Add(TrayButton.New());
-        for (int i = 0; i < on.Count; i++) TrayButton.Fill((Border)pinned.Children[i], on[i]);
+        foreach (var (row, side) in new[] { (left, false), (pinned, true) })
+        {
+            var on = Tray.Icons.Where(i => i.Right == side && i.Pinned && !i.Hidden && i.Image != null).ToList();
+            while (row.Children.Count > on.Count) row.Children.RemoveAt(row.Children.Count - 1);
+            while (row.Children.Count < on.Count) row.Children.Add(TrayButton.New());
+            for (int i = 0; i < on.Count; i++) TrayButton.Fill((Border)row.Children[i], on[i]);
+        }
     }
 
     void Report()
     {
         if (PresentationSource.FromVisual(this) == null) return;
         var seen = new HashSet<string>();
-        foreach (Border b in pinned.Children)
+        foreach (Border b in left.Children.Cast<Border>().Concat(pinned.Children.Cast<Border>()))
             if (b.Tag is TrayIcon i && b.ActualWidth > 0)
             {
                 Point p = b.PointToScreen(default), q = b.PointToScreen(new Point(b.ActualWidth, b.ActualHeight));
@@ -109,8 +116,8 @@ static class TrayButton
         var b = Look.Button(img, null, new Thickness(6, 5, 6, 5), 9);
         ToolTipService.SetInitialShowDelay(b, 350);
         TrayIcon It() => b.Tag as TrayIcon;
-        b.MouseLeftButtonDown += (_, e) => { if (Keyboard.Modifiers != ModifierKeys.Alt && It() is { } i) Tray.Click(i, false, true, false); };
-        b.MouseLeftButtonUp += (_, e) => { if (It() is not { } i) return; if (Keyboard.Modifiers == ModifierKeys.Alt) Tray.TogglePin(i); else Tray.Click(i, false, false); };
+        b.MouseLeftButtonDown += (_, e) => { if (Keyboard.Modifiers is not (ModifierKeys.Alt or ModifierKeys.Control) && It() is { } i) Tray.Click(i, false, true, false); };
+        b.MouseLeftButtonUp += (_, e) => { if (It() is not { } i) return; if (Keyboard.Modifiers == ModifierKeys.Alt) Tray.TogglePin(i); else if (Keyboard.Modifiers == ModifierKeys.Control) Tray.ToggleSide(i); else Tray.Click(i, false, false); };
         b.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2 && It() is { } i) Tray.Click(i, false, true, true); };
         b.MouseRightButtonDown += (_, e) => { if (It() is { } i) Tray.Click(i, true, true); };
         b.MouseRightButtonUp += (_, e) => { if (It() is { } i) Tray.Click(i, true, false); };
@@ -267,12 +274,29 @@ sealed class BarWindow : Window
             hwnd = new WindowInteropHelper(this).Handle;
             Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x8000000 | 0x80);
             Native.SetWindowPos(hwnd, new IntPtr(-1), mon.Left, mon.Top - offset, mon.Width, (int)(BarView.H * scale), 0x10);
-            HwndSource.FromHwnd(hwnd).AddHook((IntPtr _, int m, IntPtr _, IntPtr _, ref bool done) => { if (m == 0x21) { done = true; return 3; } if (m == Taskbar.Created) Reserve(); return IntPtr.Zero; });
+            HwndSource.FromHwnd(hwnd).AddHook((IntPtr _, int m, IntPtr _, IntPtr _, ref bool done) => { if (m == 0x21) { done = true; return 3; } return IntPtr.Zero; });
             Reserve();
         };
         Closing += (_, _) => { Taskbar.Release(hwnd); };
     }
 
     public void Reserve() { if (offset == 0 && hwnd != IntPtr.Zero) Taskbar.Reserve(hwnd, mon, (int)(BarView.Line * scale)); }
+    /// <summary>Papel de parede novo: troca só o vidro, sem refazer a janela.</summary>
+    public void Repaint() => View.Frost = Glass.Frost(Glass.Wallpaper(mon), (int)(BarView.H * scale), true);
+
+    // A reserva pode cair (papel de parede ou monitor que muda, Explorer que reinicia). Confere sempre e refaz.
+    DateTime lost = DateTime.MaxValue, tried;
+    public void Watch()
+    {
+        if (offset != 0 || hwnd == IntPtr.Zero) return;
+        var i = new Native.MONITORINFOEX { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFOEX>() };
+        if (!Native.GetMonitorInfo(monitor, ref i) || i.Work.Top >= mon.Top + (int)(BarView.Line * scale)) { lost = DateTime.MaxValue; return; }
+        var now = DateTime.UtcNow;
+        if (lost == DateTime.MaxValue) lost = now;
+        if ((now - lost).TotalMilliseconds < 700 || (now - tried).TotalSeconds < 3) return;
+        tried = now;
+        Taskbar.Release(hwnd); Reserve(); Tray.Ask();
+    }
+
     public void Cover(bool full) { if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8); }
 }

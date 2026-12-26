@@ -30,7 +30,7 @@ static class Taskbar
     public static void Restore() { Hidden = false; Apply(); }
 
     /// <summary>Reserva o topo da tela: janelas maximizadas começam abaixo da faixa.</summary>
-    public static void Reserve(IntPtr hwnd, Native.RECT mon, int height)
+    public static void Reserve(IntPtr hwnd, Native.RECT mon, int height) => Tray.Aside(() =>
     {
         var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = hwnd, msg = 0x8000 + 77 };
         SHAppBarMessage(0, ref d);
@@ -38,11 +38,11 @@ static class Taskbar
         SHAppBarMessage(2, ref d);
         d.rc.Bottom = d.rc.Top + height;
         SHAppBarMessage(3, ref d);
-    }
+    });
 
-    public static void Release(IntPtr hwnd)
+    public static void Release(IntPtr hwnd) => Tray.Aside(() =>
     {
         var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = hwnd };
         SHAppBarMessage(1, ref d);
-    }
+    });
 }

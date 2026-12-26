@@ -39,6 +39,7 @@ A troca usa o *Scancode Map*, um recurso do próprio Windows.
 | clique no som | música, volume, saída de som e energia |
 | rodinha / botão direito no som | volume / mudo |
 | Alt + clique num ícone | leva o ícone para o painel do som, ou traz de volta |
+| Ctrl + clique num ícone | passa o ícone da esquerda para a direita, ou o contrário |
 
 **Dock**
 

@@ -88,6 +88,7 @@ sealed class DockView : Canvas
     }
 
     public void MouseAt(double? x) { mouse = x ?? double.NaN; if (x != null) lastMouse = x.Value; Wake(); }
+    public ImageSource Frost { set => frostBrush.ImageSource = value; }
     /// <summary>Há uma janela por baixo: o vidro vira um fundo sólido, porque ali não é mais papel de parede.</summary>
     public bool Covering { set { if (covering != value) { covering = value; Wake(); } } }
     /// <summary>Esconde o nome do app enquanto a prévia está aberta.</summary>

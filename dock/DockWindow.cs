@@ -84,6 +84,9 @@ sealed class DockWindow : Window
         preview.Show();
     }
 
+    /// <summary>Papel de parede novo: troca só o vidro, sem refazer a janela.</summary>
+    public void Repaint() => view.Frost = Glass.Frost(Glass.Wallpaper(mon), (int)(H * mon.Width / Width));
+
     /// <summary>Há algo em tela cheia neste monitor.</summary>
     public bool Full { get; private set; }
 

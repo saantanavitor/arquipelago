@@ -49,7 +49,7 @@ static class Program
             System.Diagnostics.Process.GetCurrentProcess().Kill();
         }
         DockWindow.Quit = Quit;
-        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); for (int i = 0; i < docks.Count; i++) { docks[i].Update(list, front); if (i < bars.Count) bars[i].Cover(docks[i].Full); } if (!test) Taskbar.Apply(); }
+        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); for (int i = 0; i < docks.Count; i++) { docks[i].Update(list, front); if (i < bars.Count) { bars[i].Cover(docks[i].Full); bars[i].Watch(); } } if (!test) Taskbar.Apply(); }
         Refresh();
         foreach (var d in docks) d.Show();
         foreach (var b in bars) b.Show();
@@ -69,14 +69,14 @@ static class Program
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         t.Tick += (_, _) => { if (stop.WaitOne(0)) Quit(); else Refresh(); };
         t.Start();
-        // Mudou o papel de parede ou os monitores: refaz tudo.
+        // Mudaram os monitores: refaz tudo.
         var redo = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
-        redo.Tick += (_, _) => { redo.Stop(); Panel.ShutAll(); foreach (var d in docks) d.Close(); foreach (var b in bars) b.Close(); docks = Build(); bars = BuildBars(); Refresh(); foreach (var d in docks) d.Show(); foreach (var b in bars) b.Show(); };
+        redo.Tick += (_, _) => { redo.Stop(); Panel.ShutAll(); foreach (var d in docks) d.Close(); foreach (var b in bars) b.Close(); docks = Build(); bars = BuildBars(); Refresh(); foreach (var d in docks) d.Show(); foreach (var b in bars) b.Show(); Tray.Ask(); };
         void Later() => app.Dispatcher.BeginInvoke(() => { redo.Stop(); redo.Start(); });
         SystemEvents.DisplaySettingsChanged += (_, _) => Later();
         var wall = Glass.Stamp();
         var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        look.Tick += (_, _) => { if (Glass.Stamp() is { } w && w != wall) { wall = w; Later(); } };
+        look.Tick += (_, _) => { if (Glass.Stamp() is { } w && w != wall) { wall = w; foreach (var d in docks) d.Repaint(); foreach (var b in bars) b.Repaint(); } };
         look.Start();
         // Um erro num painel não pode derrubar a barra e a dock.
         app.DispatcherUnhandledException += (_, e) =>
