@@ -16,6 +16,12 @@ static class Shelf
     public static void Remove(string p) { Files.Remove(p); Changed?.Invoke(); }
     public static void Clear() { Files.Clear(); Changed?.Invoke(); }
 
+    static string Bytes(long n) => n < 1024 ? n + " bytes" : n < 1 << 20 ? $"{n / 1024.0:0} KB" : n < 1 << 30 ? $"{n / 1048576.0:0.0} MB" : $"{n / 1073741824.0:0.00} GB";
+    public static string Describe(string p)
+    {
+        try { return Directory.Exists(p) ? "Pasta" : $"{Path.GetExtension(p).TrimStart('.').ToUpperInvariant()} · {Bytes(new FileInfo(p).Length)}".TrimStart(' ', '·'); } catch { return ""; }
+    }
+
     public static void Accept(UIElement e)
     {
         e.AllowDrop = true;
@@ -82,12 +88,11 @@ sealed class ShelfPanel : Panel
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var pic = new Image { Source = Icons.Load(p), Width = 30, Height = 30, HorizontalAlignment = HorizontalAlignment.Left }; RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
             var name = Look.Label(Path.GetFileName(p.TrimEnd('\\')), 13); name.TextTrimming = TextTrimming.CharacterEllipsis;
-            var sub = Look.Label(Peek.Describe(p), 11.5, false, Look.Dim); sub.TextTrimming = TextTrimming.CharacterEllipsis;
+            var sub = Look.Label(Shelf.Describe(p), 11.5, false, Look.Dim); sub.TextTrimming = TextTrimming.CharacterEllipsis;
             var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; tx.Children.Add(name); tx.Children.Add(sub); Grid.SetColumn(tx, 1);
-            var eye = Look.Button(Look.Glyph("\uE890", 13, Look.Dim), () => { Shut(); Tools.Center(new PeekPanel(p)); }, new Thickness(7), 8); eye.ToolTip = "Espiar";
             var no = Look.Button(Look.Glyph("\uE711", 12, Look.Dim), () => Shelf.Remove(p), new Thickness(7), 8); no.ToolTip = "Tirar da prateleira. O arquivo continua onde está";
-            var keys = Look.Row(eye, no); Grid.SetColumn(keys, 2);
-            g.Children.Add(pic); g.Children.Add(tx); g.Children.Add(keys);
+            Grid.SetColumn(no, 2);
+            g.Children.Add(pic); g.Children.Add(tx); g.Children.Add(no);
             var row = Look.Button(g, null, new Thickness(8, 6, 4, 6), 12); Drag(tx, () => new[] { p }); Drag(pic, () => new[] { p }); tx.Background = Brushes.Transparent;
             list.Children.Add(row);
         }

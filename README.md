@@ -63,7 +63,6 @@ A bateria só aparece em notebook.
 |---|---|
 | Ctrl + Alt + V | **Copiados:** os últimos textos e imagens que você copiou, e textos prontos fixados |
 | Ctrl + Alt + T | **Texto da tela:** selecione um pedaço da tela e o texto vai para a área de transferência |
-| Ctrl + Alt + P | **Espiar:** mostra o arquivo selecionado no Explorador sem abrir o programa dele |
 | Ctrl + Alt + ← ou → | janela na metade esquerda ou direita |
 | Ctrl + Alt + ↑ | maximizar ou voltar |
 | Ctrl + Alt + Shift + ← ou → | janela para a outra tela |

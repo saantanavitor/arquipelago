@@ -89,31 +89,19 @@ static class Proof
         {
             string d = Path.Combine(Path.GetTempPath(), "arq-teste"); Directory.CreateDirectory(d);
             string txt = Path.Combine(d, "nota.txt"), png = Path.Combine(d, "foto.png"), pdf = Path.Combine(d, "doc.pdf"), zip = Path.Combine(d, "pacote.zip");
-            File.WriteAllText(txt, "olá"); using (var f = File.Create(png)) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(Page("foto"))); e.Save(f); } File.WriteAllBytes(pdf, TinyPdf()); File.WriteAllText(zip, "x");
+            File.WriteAllText(txt, "olá"); using (var f = File.Create(png)) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(Page("foto"))); e.Save(f); } File.WriteAllText(pdf, "x"); File.WriteAllText(zip, "x");
             Shelf.Add(new[] { txt, png, txt, Path.Combine(d, "nao-existe") }); Is("prateleira: sem repetir e sem inexistente", Shelf.Files.Count, 2);
             Shelf.Remove(png); Is("tirar da prateleira não apaga o arquivo", (Shelf.Files.Count, File.Exists(png)), (1, true)); Shelf.Clear();
-            Is("espiar: tipos", (Peek.View(txt, 600, 400)?.GetType().Name, Peek.View(png, 600, 400)?.GetType().Name, Peek.View(zip, 600, 400) == null, Peek.View(d, 600, 400) == null), ("TextBox", "Image", true, true));
-            using (File.Open(png, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } Is("espiar não prende o arquivo", true, true);
-            var s = new StackPanel(); var t = Peek.Pdf(pdf, s, 600); for (int i = 0; i < 100 && !t.IsCompleted; i++) Pump(50); if (Peek.Fault != null) o.Add("pdf: " + Peek.Fault); Is("espiar PDF desenha a página", s.Children.Count == 1 && s.Children[0] is Image, true);
             foreach (var f in new[] { txt, png, pdf, zip }) File.Delete(f); Directory.Delete(d);
         });
         Try("painéis", () =>
         {
-            foreach (var (n, make) in new (string, Func<Panel>)[] { ("copiados", () => new ClipsPanel()), ("prateleira", () => new ShelfPanel()), ("espiar", () => new PeekPanel(Environment.ProcessPath)) })
+            foreach (var (n, make) in new (string, Func<Panel>)[] { ("copiados", () => new ClipsPanel()), ("prateleira", () => new ShelfPanel()) })
             { var p = make(); Tools.Center(p); Pump(200); bool on = p.IsVisible; Panel.ShutAll(); Pump(350); Is($"painel {n} abre e fecha", (on, p.IsVisible), (true, false)); }
             Toast.Say("teste", "\uE8C8"); Pump(200);
         });
         File.WriteAllLines(file, o);
         System.Diagnostics.Process.GetCurrentProcess().Kill();
-    }
-
-    static byte[] TinyPdf()
-    {
-        var b = new StringBuilder("%PDF-1.4\n"); var at = new List<int>();
-        void Obj(string s) { at.Add(b.Length); b.Append($"{at.Count} 0 obj\n{s}\nendobj\n"); }
-        string c = "BT /F1 24 Tf 40 720 Td (Contrato de exemplo) Tj 0 -40 Td /F1 13 Tf (Este PDF foi aberto sem abrir nenhum programa.) Tj ET";
-        Obj("<</Type/Catalog/Pages 2 0 R>>"); Obj("<</Type/Pages/Kids[3 0 R]/Count 1>>"); Obj("<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>"); Obj($"<</Length {c.Length}>>\nstream\n{c}\nendstream"); Obj("<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>");
-        int x = b.Length; b.Append($"xref\n0 {at.Count + 1}\n0000000000 65535 f \n"); foreach (var p in at) b.Append($"{p:0000000000} 00000 n \n"); b.Append($"trailer<</Size {at.Count + 1}/Root 1 0 R>>\nstartxref\n{x}\n%%EOF"); return Encoding.ASCII.GetBytes(b.ToString());
     }
 
     /// <summary>Uma imagem por ferramenta, com dados de mentira.</summary>
@@ -145,7 +133,7 @@ static class Proof
 
         Media.Start(); Pump(1500); Awake.On = true;
         string demo = Path.Combine(dir, "demo"); Directory.CreateDirectory(demo); string pdf = Path.Combine(demo, "Contrato.pdf"), txt = Path.Combine(demo, "roteiro.txt"), png = Path.Combine(demo, "capa.png");
-        File.WriteAllBytes(pdf, TinyPdf()); File.WriteAllText(txt, "Cena 1"); using (var f = File.Create(png)) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(wall)); e.Save(f); }
+        File.WriteAllText(pdf, "x"); File.WriteAllText(txt, "Cena 1"); using (var f = File.Create(png)) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(wall)); e.Save(f); }
         Shelf.Add(new[] { pdf, txt, png });
         foreach (var i in icons) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)Tray.Icons.Count, Exe = i, Right = i[0] == '>', Pinned = true, Image = BitmapFrame.Create(new Uri(Path.GetFullPath(i.TrimStart('>'))), BitmapCreateOptions.None, BitmapCacheOption.OnLoad) });
         var cp = new ControlPanel(); cp.OpenMix(); Pump(600); var pc = Card(new Panel("b", cp, 320)); var sh = Card(new ShelfPanel());
@@ -157,7 +145,6 @@ static class Proof
         string got = Wait(Grab.Read(gv.Part())); var tv = (FrameworkElement)Toast.View("Copiado: " + got.Replace("\r\n", " "), "\uE8C6"); tv.HorizontalAlignment = HorizontalAlignment.Center; var ti = Draw(tv, 620, 2);
         Save("4-ler-da-tela.png", 800, gi.Height + 120, (gi, 20, 20), (ti, N, gi.Height + 35));
 
-        var pk = new PeekPanel(pdf); Tools.Center(pk); Pump(1500); var pi = Card(pk); Save("5-espiar.png", pi.Width + 10, pi.Height + 10, (pi, N, 5));
         System.Diagnostics.Process.GetCurrentProcess().Kill();
     }
 }
