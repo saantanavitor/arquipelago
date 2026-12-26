@@ -57,6 +57,30 @@ As janelas maximizadas terminam em cima das ilhas, e o fundo atrás delas escure
 
 A bateria só aparece em notebook.
 
+## Ferramentas
+
+| Atalho | |
+|---|---|
+| Ctrl + Alt + V | **Copiados:** os últimos textos e imagens que você copiou, e textos prontos fixados |
+| Ctrl + Alt + T | **Texto da tela:** selecione um pedaço da tela e o texto vai para a área de transferência |
+| Ctrl + Alt + P | **Espiar:** mostra o arquivo selecionado no Explorador sem abrir o programa dele |
+| Ctrl + Alt + ← ou → | janela na metade esquerda ou direita |
+| Ctrl + Alt + ↑ | maximizar ou voltar |
+| Ctrl + Alt + Shift + ← ou → | janela para a outra tela |
+
+Sem atalho:
+
+- **Prateleira:** solte arquivos nas ilhas para guardá-los por um instante e arraste para onde quiser.
+- **Não dormir:** no painel do som, impede o PC e a tela de dormirem até você desligar.
+- **Volume por programa:** também no painel do som.
+- **Terços de tela:** pela busca, digite "terço".
+
+A busca abre quase todas pelo nome: digite "copiados", por exemplo. Se um atalho já for de outro programa, ele continua com o outro.
+
+**Senhas:** Copiados ignora o que os gerenciadores de senha marcam como secreto, como faz o KeePassXC. Uma senha copiada de um programa que não faz essa marca pode entrar na lista; para esses casos, há o botão de pausar. O histórico fica só na memória e some ao fechar o programa. Os textos fixados ficam no disco sem criptografia, então não fixe senhas.
+
+Tudo roda no seu PC, inclusive a leitura do texto da tela.
+
 ## Se algo travar
 
 ```
