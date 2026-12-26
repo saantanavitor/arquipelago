@@ -21,7 +21,7 @@ static class Tools
         ("Janela: terço esquerdo", "Encaixa a janela em uso", "snap:0:0.34", () => Snap.Do(Snap.Last, "esquerda", 1 / 3.0)),
         ("Janela: terço do meio", "Encaixa a janela em uso", "snap:0.33:0.34", () => Snap.Do(Snap.Last, "meio", 1 / 3.0)),
         ("Janela: terço direito", "Encaixa a janela em uso", "snap:0.66:0.34", () => Snap.Do(Snap.Last, "direita", 1 / 3.0)),
-        ("Janela: maximizar ou voltar", "Ctrl + Alt + Enter", "\uE922", () => Snap.Max(Snap.Last)),
+        ("Janela: maximizar ou voltar", "Ctrl + Alt + ↑", "\uE922", () => Snap.Max(Snap.Last)),
         ("Janela: outra tela", "Ctrl + Alt + Shift + →", "\uE7F4", () => Snap.Other(Snap.Last)),
     };
 
@@ -34,7 +34,7 @@ static class Tools
         (Ctrl | Alt, 0x50, () => { if (Panel.IsOpen("espiar")) Panel.ShutAll(); else if (Peek.Selected() is { } p) Center(new PeekPanel(p)); else Toast.Say("Selecione um arquivo no Explorador antes", "\uE890"); }),
         (Ctrl | Alt, 0x25, () => Snap.Cycle(Snap.Now, "esquerda")),
         (Ctrl | Alt, 0x27, () => Snap.Cycle(Snap.Now, "direita")),
-        (Ctrl | Alt, 0x0D, () => Snap.Max(Snap.Now)),
+        (Ctrl | Alt, 0x26, () => Snap.Max(Snap.Now)),
         (Ctrl | Alt | Shift, 0x25, () => Snap.Other(Snap.Now)),
         (Ctrl | Alt | Shift, 0x27, () => Snap.Other(Snap.Now)),
     };
