@@ -4,7 +4,7 @@ using System.IO;
 namespace Arquipelago;
 
 /// <summary>
-/// Um segundo processo, bem leve, que só espera. Se o programa cair ou for encerrado à força, ele abre de novo;
+/// Um segundo processo, bem leve, que só espera. Se o programa cair, travar girando em falso ou for encerrado à força, ele abre de novo;
 /// se cair várias vezes seguidas, devolve a barra do Windows. Sair pelo menu encerra os dois.
 /// </summary>
 static class Guard
@@ -26,6 +26,9 @@ static class Guard
         catch { }
     }
 
+    // Depois de o PC dormir, o intervalo vem enorme e a conta dá baixo: não confunde.
+    public static bool Stuck(TimeSpan used, TimeSpan passed) => passed.TotalSeconds >= 4 && used.TotalSeconds / passed.TotalSeconds > .8;
+
     public static void Watch(string[] a)
     {
         bool test = a.Contains("--teste"); int falls = int.Parse(a[2]); var born = DateTime.UtcNow;
@@ -33,9 +36,17 @@ static class Guard
         try
         {
             using var p = Process.GetProcessById(int.Parse(a[1])); using var end = new ManualResetEvent(false) { SafeWaitHandle = new(p.SafeHandle.DangerousGetHandle(), false) };
-            if (WaitHandle.WaitAny(new WaitHandle[] { stop, end }) == 0) return; // saiu porque você pediu
+            // Normalmente o programa usa perto de nada. Três medidas seguidas com um núcleo quase cheio: travou (já houve, com o driver de vídeo reiniciando).
+            var used = p.TotalProcessorTime; var clock = Stopwatch.StartNew(); int hot = 0;
+            for (int r; (r = WaitHandle.WaitAny(new WaitHandle[] { stop, end }, 5000)) != 1;)
+            {
+                if (r == 0) return; // saiu porque você pediu
+                p.Refresh(); var now = p.TotalProcessorTime; hot = Stuck(now - used, clock.Elapsed) ? hot + 1 : 0; used = now; clock.Restart();
+                if (hot == 3) { try { p.Kill(); p.WaitForExit(3000); } catch { } break; }
+            }
         }
         catch (ArgumentException) { } // já tinha caído
+        catch (InvalidOperationException) { } // caiu durante a medida
         if (stop.WaitOne(300)) return;
         falls = DateTime.UtcNow - born > TimeSpan.FromMinutes(2) ? 1 : falls + 1;
         if (falls > 3) { if (!test) Taskbar.Restore(); return; }

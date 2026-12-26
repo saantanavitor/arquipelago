@@ -20,6 +20,8 @@ static class Program
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     static void Run(string[] args)
     {
+        // Desenha pelo processador: se o driver de vídeo travar (comum com jogo pesado), a barra e o painel não somem. E a placa fica toda para o jogo.
+        RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         if (args.Length >= 2 && args[0] == "--foto-barra") { PhotoBar(args[1], args[2..]); return; }
         if (args.Length >= 2 && args[0] == "--foto-painel") { PhotoSide(args[1], args[2..]); return; }
         if (args.Length >= 2 && args[0] == "--foto-previa") { PhotoPreview(args[1..]); return; }
@@ -37,6 +39,7 @@ static class Program
         stop.Reset();
         if (!test || args.Contains("--com-vigia")) Guard.Start(Array.IndexOf(args, "--voltou") is var fell and >= 0 && fell + 1 < args.Length && int.TryParse(args[fell + 1], out int falls) ? falls : 0, test);
 
+        if (test && args.Contains("--girar")) new Thread(() => { while (true) { } }) { IsBackground = true }.Start(); // teste do vigia
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var apps = new Apps(args.Contains("--teste"));
         // --teste --painel arquivo: anota no arquivo cada mudança de modo e de monitor.
@@ -115,7 +118,9 @@ static class Program
         app.DispatcherUnhandledException += (_, e) =>
         {
             e.Handled = true;
+            bool blind = e.Exception.HResult == unchecked((int)0x88980406); // o desenho morreu: só abrindo de novo
             try { File.AppendAllText(Path.Combine(Apps.Dir, "erros.log"), $"{DateTime.Now:s} {e.Exception}\n"); } catch { }
+            if (blind) System.Diagnostics.Process.GetCurrentProcess().Kill(); // o vigia reabre
         };
         AppDomain.CurrentDomain.UnhandledException += (_, _) => { if (!test) Taskbar.Restore(); };
         app.SessionEnding += (_, _) => Quit();
@@ -355,6 +360,7 @@ static class Program
         some.RemoveAt(2); sw.View.ShowApps(some); Is("fechou, sai da lista", sw.View.AppsShown, 1);
         pm.See(new Game("Este", me_, "x", null, 0), "x", DateTime.UtcNow); sw.View.ShowApps(some); Is("o jogo aberto não entra", sw.View.AppsShown, 0); pm.See(null, null, DateTime.UtcNow.AddHours(7)); pm.See(null, null, DateTime.UtcNow.AddHours(8)); pm.Choose(Mode.Jogo);
         sw.View.ShowApps(Enumerable.Range(0, 15).Select(i => Da("App " + i, aw1)).ToList()); Full(Mode.Jogo, "Jogo com 15 apps abertos"); aw1.Close(); aw2.Close(); sw.View.ShowApps(new());
+        Is("vigia: normal, travado, voltando do sono", (Guard.Stuck(TimeSpan.FromSeconds(.2), TimeSpan.FromSeconds(5)), Guard.Stuck(TimeSpan.FromSeconds(4.6), TimeSpan.FromSeconds(5)), Guard.Stuck(TimeSpan.FromSeconds(4), TimeSpan.FromHours(3))), (false, true, false));
         Is("início rápido respeita o desligado", (Startup.Wanted(true, null), Startup.Wanted(true, new byte[] { 2, 0 }), Startup.Wanted(true, new byte[] { 3, 0 }), Startup.Wanted(false, null)), (true, true, false, false));
         // Lista de jogos: tirar, trazer de volta e pôr os que não são reconhecidos.
         pm.Choose(Mode.Jogo); int had = sw.View.GamesShown; var off = Games.All.FirstOrDefault();
