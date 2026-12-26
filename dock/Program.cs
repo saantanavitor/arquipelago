@@ -12,6 +12,12 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Length >= 4 && args[0] == "--vigia") Guard.Watch(args); else Run(args); // o vigia não carrega a parte visual
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void Run(string[] args)
+    {
         if (args.Length >= 2 && args[0] == "--foto-barra") { PhotoBar(args[1], args[2..]); return; }
         if (args.Length >= 2 && args[0] == "--foto-painel") { PhotoSide(args[1], args[2..]); return; }
         if (args.Length >= 2 && args[0] == "--foto-previa") { PhotoPreview(args[1..]); return; }
@@ -26,6 +32,7 @@ static class Program
         using var one = new Mutex(true, "Arquipelago.Unico" + own, out bool first);
         if (!first) return;
         stop.Reset();
+        if (!test || args.Contains("--com-vigia")) Guard.Start(Array.IndexOf(args, "--voltou") is var fell and >= 0 && fell + 1 < args.Length && int.TryParse(args[fell + 1], out int falls) ? falls : 0, test);
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var apps = new Apps(args.Contains("--teste"));
@@ -53,6 +60,7 @@ static class Program
         // O encerramento do WPF trava depois de um menu com foco; aqui a limpeza é feita e o processo acaba.
         void Quit()
         {
+            stop.Set(); // avisa o vigia que é para sair mesmo
             AppRow.CloseMenu(); Panel.ShutAll();
             foreach (var b in bars) b.Close();
             if (!test) Taskbar.Restore();
