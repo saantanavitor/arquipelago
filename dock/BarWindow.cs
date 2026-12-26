@@ -11,11 +11,11 @@ using System.Windows.Threading;
 
 namespace Arquipelago;
 
-/// <summary>Conteúdo da barra de cima: ícones fixados, som/controles e relógio. O resto mora no painel.</summary>
+/// <summary>Conteúdo da barra: ícones dos programas à esquerda, apps no meio, som e relógio à direita.</summary>
 sealed class BarView : Grid
 {
-    public const double H = 56;
-    public const double Line = 30;
+    public const double H = 44;
+    public readonly AppRow Row;
     static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-BR");
     readonly TextBlock clock = Look.Label("", 13), date = Look.Label("", 13, false), volIcon = Look.Glyph("\uE995", 15), bat = Look.Label("", 12.5, false), batIcon = Look.Glyph("\uE83F", 16);
     readonly StackPanel pinned = Look.Row(), left = Look.Row();
@@ -27,7 +27,7 @@ sealed class BarView : Grid
     public Action<Panel, FrameworkElement> OpenPanel = (_, _) => { };
     public static Action Search = () => { };
 
-    public BarView(double width, BitmapSource frost, IntPtr monitor)
+    public BarView(double width, BitmapSource frost, IntPtr monitor, Apps apps)
     {
         this.monitor = monitor;
         Width = width; Height = H; Background = null;
@@ -35,22 +35,22 @@ sealed class BarView : Grid
 
         Border cb = null, vb = null;
         date.Margin = new Thickness(0, 0, 8, 0); date.Opacity = .85;
-        cb = Look.Button(Look.Row(date, clock), () => OpenPanel(new Panel("relogio" + monitor, new Calendar(), 292), cb), T(9, 4), 7);
+        cb = Look.Button(Look.Row(date, clock), () => OpenPanel(new Panel("relogio" + monitor, new Calendar(), 292), cb), T(10, 8), 9);
         bat.Margin = new Thickness(5, 0, 0, 0);
         battery = Look.Row(batIcon, bat); ((FrameworkElement)battery).Margin = new Thickness(12, 0, 0, 0);
-        vb = Look.Button(Look.Row(volIcon, battery), () => OpenPanel(new Panel("controles" + monitor, new ControlPanel(), 320), vb), T(9, 5), 7);
+        vb = Look.Button(Look.Row(volIcon, battery), () => OpenPanel(new Panel("controles" + monitor, new ControlPanel(), 320), vb), T(10, 8), 9);
         vb.MouseRightButtonUp += (_, _) => { Sound.ToggleMute(); ShowVolume(); };
         vb.MouseWheel += (_, e) => { if (Sound.Read() is { } v) Sound.Set(v.level + (e.Delta > 0 ? 2 : -2)); ShowVolume(); };
 
-        Children.Add(new Border { Height = Line, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true,
-            Background = frostBrush = new ImageBrush(frost) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, width, H), Stretch = Stretch.Fill } });
-        Children.Add(new Border { Height = Line, VerticalAlignment = VerticalAlignment.Top, Background = Look.B(16, 17, 26, 120) });
+        Children.Add(new Border { Background = frostBrush = new ImageBrush(frost) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, width, H), Stretch = Stretch.Fill } });
+        Children.Add(new Border { Background = Look.B(17, 18, 26, 200), BorderBrush = Look.B(255, 255, 255, 22), BorderThickness = new Thickness(0, 1, 0, 0) });
         var right = Look.Row(pinned, vb, cb);
-        right.Height = Line; right.HorizontalAlignment = HorizontalAlignment.Right; right.VerticalAlignment = VerticalAlignment.Top; right.Margin = new Thickness(0, 0, 8, 0);
+        right.HorizontalAlignment = HorizontalAlignment.Right; right.Margin = new Thickness(0, 0, 8, 0);
         pinned.Margin = new Thickness(0, 0, 4, 0);
-        left.Height = Line; left.HorizontalAlignment = HorizontalAlignment.Left; left.VerticalAlignment = VerticalAlignment.Top; left.Margin = new Thickness(8, 0, 0, 0);
+        left.HorizontalAlignment = HorizontalAlignment.Left; left.Margin = new Thickness(8, 0, 0, 0);
         Children.Add(left);
         Children.Add(right);
+        Children.Add(Row = new AppRow(apps));
         LayoutUpdated += (_, _) => Report();
         ShowClock(); ShowBattery(); ShowVolume(); ShowTray();
     }
@@ -113,7 +113,7 @@ static class TrayButton
     {
         var img = new Image { Width = 18, Height = 18 };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-        var b = Look.Button(img, null, new Thickness(6, 5, 6, 5), 9);
+        var b = Look.Button(img, null, new Thickness(6, 8, 6, 8), 9);
         ToolTipService.SetInitialShowDelay(b, 350);
         TrayIcon It() => b.Tag as TrayIcon;
         b.MouseLeftButtonDown += (_, e) => { if (Keyboard.Modifiers is not (ModifierKeys.Alt or ModifierKeys.Control) && It() is { } i) Tray.Click(i, false, true, false); };
@@ -133,7 +133,7 @@ sealed class TrayGrid : StackPanel
     public TrayGrid()
     {
         Children.Add(wrap);
-        var tip = Look.Label("Alt + clique leva o ícone de volta para a faixa", 11, false, Look.Dim); tip.Margin = new Thickness(4, 9, 0, 0);
+        var tip = Look.Label("Alt + clique leva o ícone de volta para a barra", 11, false, Look.Dim); tip.Margin = new Thickness(4, 9, 0, 0);
         Children.Add(tip);
         Show();
         Loaded += (_, _) => { Tray.Changed += Show; Show(); };
@@ -184,7 +184,7 @@ sealed class ControlPanel : StackPanel
         var sound = new StackPanel(); sound.Children.Add(track); sound.Children.Add(pick); sound.Children.Add(outs); outs.Margin = new Thickness(-4, 8, -4, -4);
         Children.Add(Card(sound));
 
-        Children.Add(Card(new TrayGrid()));
+        var hidden = Card(null); hidden.Child = new TrayGrid(); hidden.Visibility = Tray.Icons.Any(i => !i.Pinned && !i.Hidden) ? Visibility.Visible : Visibility.Collapsed; Children.Add(hidden);
 
         var turn = Look.Glyph("\uE70D", 9, Look.Dim);
         var row = Look.Row(Look.Glyph("\uE7E8", 14), new Border { Width = 11 }, Look.Label("Energia", 13));
@@ -260,37 +260,39 @@ sealed class BarWindow : Window
     public readonly BarView View;
     readonly Native.RECT mon; readonly IntPtr monitor; readonly double scale; readonly int offset;
     IntPtr hwnd;
+    int Thick => (int)Math.Round(BarView.H * scale);
 
-    public BarWindow(IntPtr monitor, Native.RECT mon, double scale, int offset)
+    public BarWindow(IntPtr monitor, Native.RECT mon, double scale, Apps apps, int offset)
     {
         this.monitor = monitor; this.mon = mon; this.scale = scale; this.offset = offset;
         Title = "Arquipelago barra"; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = null; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = true;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Left = mon.Left / scale; Top = (mon.Top - offset) / scale; Width = mon.Width / scale; Height = BarView.H;
-        Content = View = new BarView(Width, Glass.Frost(Glass.Wallpaper(mon), (int)(BarView.H * scale), true), monitor)
-        { OpenPanel = (p, from) => { double x = from.TranslatePoint(new Point(from.ActualWidth / 2, 0), this).X; p.Open(Left + x, Top + BarView.Line, Left, Left + Width); } };
+        Left = mon.Left / scale; Top = (mon.Bottom - Thick + offset) / scale; Width = mon.Width / scale; Height = BarView.H;
+        Content = View = new BarView(Width, Glass.Frost(Glass.Wallpaper(mon), Thick), monitor, apps)
+        { OpenPanel = (p, from) => { double x = from.TranslatePoint(new Point(from.ActualWidth / 2, 0), this).X; p.OpenUp(Left + x, Top, Left, Left + Width); } };
         SourceInitialized += (_, _) =>
         {
             hwnd = new WindowInteropHelper(this).Handle;
             Native.SetWindowLong(hwnd, -20, Native.GetWindowLong(hwnd, -20) | 0x8000000 | 0x80);
-            Native.SetWindowPos(hwnd, new IntPtr(-1), mon.Left, mon.Top - offset, mon.Width, (int)(BarView.H * scale), 0x10);
+            Native.SetWindowPos(hwnd, new IntPtr(-1), mon.Left, mon.Bottom - Thick + offset, mon.Width, Thick, 0x10);
             HwndSource.FromHwnd(hwnd).AddHook((IntPtr _, int m, IntPtr _, IntPtr _, ref bool done) => { if (m == 0x21) { done = true; return 3; } return IntPtr.Zero; });
             Reserve();
         };
-        Closing += (_, _) => { Taskbar.Release(hwnd); };
+        View.Row.Place = (Left, Top, Width, scale);
+        Closing += (_, _) => { View.Row.Stop(); Taskbar.Release(hwnd); };
     }
 
-    public void Reserve() { if (offset == 0 && hwnd != IntPtr.Zero) Taskbar.Reserve(hwnd, mon, (int)(BarView.Line * scale)); }
+    public void Reserve() { if (offset == 0 && hwnd != IntPtr.Zero) Taskbar.Reserve(hwnd, mon, Thick); }
     /// <summary>Papel de parede novo: troca só o vidro, sem refazer a janela.</summary>
-    public void Repaint() => View.Frost = Glass.Frost(Glass.Wallpaper(mon), (int)(BarView.H * scale), true);
+    public void Repaint() => View.Frost = Glass.Frost(Glass.Wallpaper(mon), Thick);
 
     // A reserva pode cair (papel de parede ou monitor que muda, Explorer que reinicia). Confere sempre e refaz.
     DateTime lost = DateTime.MaxValue, tried;
-    public void Watch()
+    void Watch()
     {
         if (offset != 0 || hwnd == IntPtr.Zero) return;
         var i = new Native.MONITORINFOEX { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFOEX>() };
-        if (!Native.GetMonitorInfo(monitor, ref i) || i.Work.Top >= mon.Top + (int)(BarView.Line * scale)) { lost = DateTime.MaxValue; return; }
+        if (!Native.GetMonitorInfo(monitor, ref i) || i.Work.Bottom <= mon.Bottom - Thick) { lost = DateTime.MaxValue; return; }
         var now = DateTime.UtcNow;
         if (lost == DateTime.MaxValue) lost = now;
         if ((now - lost).TotalMilliseconds < 700 || (now - tried).TotalSeconds < 3) return;
@@ -298,5 +300,19 @@ sealed class BarWindow : Window
         Taskbar.Release(hwnd); Reserve(); Tray.Ask();
     }
 
-    public void Cover(bool full) { if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8); }
+    public void Update(List<DockApp> list, IntPtr front, List<IntPtr> order)
+    {
+        View.Row.Update(list, front);
+        // Vale a janela que está por cima neste monitor, mesmo que você esteja usando o outro.
+        var top = order.FirstOrDefault(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor);
+        bool full = View.Row.Full = FullScreen(front) || FullScreen(top);
+        // Compara com o estado real da janela: seja qual for o motivo de ela ter sumido, ela volta.
+        if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8);
+        Watch();
+    }
+
+    // Jogo ou vídeo em tela cheia neste monitor.
+    bool FullScreen(IntPtr h) => h != IntPtr.Zero && Native.Class(h) is not ("Progman" or "WorkerW") && Native.GetWindowRect(h, out var r)
+        && (Native.GetWindowLong(h, -16) & 0xC00000) != 0xC00000
+        && r.Left <= mon.Left && r.Top <= mon.Top && r.Right >= mon.Right && r.Bottom >= mon.Bottom;
 }

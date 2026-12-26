@@ -69,6 +69,16 @@ class Panel : Window
     public UIElement Detach() { closing = true; Content = null; return Card; }
     public static void ShutAll() => current?.Shut();
 
+    double floor = double.NaN;
+    /// <summary>Abre para cima, com a base em bottom, e continua apoiado ali se o conteúdo crescer.</summary>
+    public void OpenUp(double x, double bottom, double min, double max)
+    {
+        floor = bottom; Card.Margin = new Thickness(24, 30, 24, 8); Opacity = 0;
+        SizeChanged += (_, _) => Top = floor - ActualHeight;
+        ContentRendered += (_, _) => { Top = floor - ActualHeight; Opacity = 1; };
+        Open(x, bottom - 400, min, max);
+    }
+
     /// <summary>Abre centrado em x (unidades do monitor). Clicar de novo no mesmo botão só fecha.</summary>
     public void Open(double x, double y, double min, double max)
     {

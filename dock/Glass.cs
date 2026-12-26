@@ -7,7 +7,7 @@ using System.Windows.Media.Imaging;
 namespace Arquipelago;
 
 /// <summary>
-/// Vidro fosco. Atrás da dock há sempre papel de parede, então ele é desfocado uma vez só:
+/// Vidro fosco. Atrás da barra há sempre papel de parede, então ele é desfocado uma vez só:
 /// nada de capturar a tela, e as bordas ficam lisas.
 /// </summary>
 static class Glass
@@ -77,12 +77,12 @@ static class Glass
         return o;
     }
 
-    /// <summary>Recorte da base (ou do topo) da tela, reduzido, desfocado e com as cores mais vivas.</summary>
-    public static BitmapSource Frost(BitmapSource wall, int stripHeight, bool top = false)
+    /// <summary>Recorte da base da tela, reduzido, desfocado e com as cores mais vivas.</summary>
+    public static BitmapSource Frost(BitmapSource wall, int stripHeight)
     {
         const int K = 6;
         int H = Math.Min(stripHeight, wall.PixelHeight);
-        var strip = new CroppedBitmap(wall, new Int32Rect(0, top ? 0 : wall.PixelHeight - H, wall.PixelWidth, H));
+        var strip = new CroppedBitmap(wall, new Int32Rect(0, wall.PixelHeight - H, wall.PixelWidth, H));
         var small = new FormatConvertedBitmap(new TransformedBitmap(strip, new ScaleTransform(1.0 / K, 1.0 / K)), PixelFormats.Bgr32, null, 0);
         int w = small.PixelWidth, h = small.PixelHeight;
         var p = new byte[w * h * 4];

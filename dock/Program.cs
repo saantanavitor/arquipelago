@@ -12,14 +12,12 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
-        if (args.Length >= 2 && args[0] == "--foto") { Photo(args[1], args.Length > 2 ? double.Parse(args[2]) : -1); return; }
-
-        if (args.Length >= 2 && args[0] == "--foto-barra") { PhotoBar(args[1]); return; }
+        if (args.Length >= 2 && args[0] == "--foto-barra") { PhotoBar(args[1], args[2..]); return; }
         if (args.Length >= 2 && args[0] == "--foto-previa") { PhotoPreview(args[1..]); return; }
         if (args.Length >= 2 && args[0] == "--conferir") { Check(args[1]); return; }
 
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Arquipelago.Fechar");
-        if (args.Contains("--fechar")) { stop.Set(); Thread.Sleep(1200); Taskbar.Restore(); return; } // devolve a barra mesmo se a dock travou
+        if (args.Contains("--fechar")) { stop.Set(); Thread.Sleep(1200); Taskbar.Restore(); return; } // devolve a barra mesmo se o programa travou
         using var one = new Mutex(true, "Arquipelago.Unico", out bool first);
         if (!first) return;
         stop.Reset();
@@ -27,31 +25,23 @@ static class Program
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var apps = new Apps(args.Contains("--teste"));
         bool test = args.Contains("--teste"); // roda fora da tela, sem mexer na barra
-        List<DockWindow> Build() => Native.Monitors().Select(m =>
-        {
-            Native.GetDpiForMonitor(m.h, 0, out int dpi, out _);
-            return new DockWindow(m.h, m.i.Monitor, dpi / 96.0, apps, test ? 5000 : 0);
-        }).ToList();
-        var docks = Build();
         List<BarWindow> BuildBars() => Native.Monitors().Select(m =>
         {
             Native.GetDpiForMonitor(m.h, 0, out int dpi, out _);
-            return new BarWindow(m.h, m.i.Monitor, dpi / 96.0, test ? 5000 : 0);
+            return new BarWindow(m.h, m.i.Monitor, dpi / 96.0, apps, test ? 5000 : 0);
         }).ToList();
         var bars = BuildBars();
         // O encerramento do WPF trava depois de um menu com foco; aqui a limpeza é feita e o processo acaba.
         void Quit()
         {
-            DockWindow.CloseMenu(); Panel.ShutAll();
-            foreach (var d in docks) d.Close();
+            AppRow.CloseMenu(); Panel.ShutAll();
             foreach (var b in bars) b.Close();
             if (!test) Taskbar.Restore();
             System.Diagnostics.Process.GetCurrentProcess().Kill();
         }
-        DockWindow.Quit = Quit;
-        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); for (int i = 0; i < docks.Count; i++) { docks[i].Update(list, front); if (i < bars.Count) { bars[i].Cover(docks[i].Full); bars[i].Watch(); } } if (!test) Taskbar.Apply(); }
+        AppRow.Quit = Quit;
+        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); foreach (var b in bars) b.Update(list, front, apps.Order); if (!test) Taskbar.Apply(); }
         Refresh();
-        foreach (var d in docks) d.Show();
         foreach (var b in bars) b.Show();
         OpenSearch(app, apps, test);
         void Each(Action<BarView> a) => app.Dispatcher.BeginInvoke(() => { foreach (var b in bars) a(b.View); });
@@ -71,14 +61,14 @@ static class Program
         t.Start();
         // Mudaram os monitores: refaz tudo.
         var redo = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
-        redo.Tick += (_, _) => { redo.Stop(); Panel.ShutAll(); foreach (var d in docks) d.Close(); foreach (var b in bars) b.Close(); docks = Build(); bars = BuildBars(); Refresh(); foreach (var d in docks) d.Show(); foreach (var b in bars) b.Show(); Tray.Ask(); };
+        redo.Tick += (_, _) => { redo.Stop(); Panel.ShutAll(); foreach (var b in bars) b.Close(); bars = BuildBars(); Refresh(); foreach (var b in bars) b.Show(); Tray.Ask(); };
         void Later() => app.Dispatcher.BeginInvoke(() => { redo.Stop(); redo.Start(); });
         SystemEvents.DisplaySettingsChanged += (_, _) => Later();
         var wall = Glass.Stamp();
         var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        look.Tick += (_, _) => { if (Glass.Stamp() is { } w && w != wall) { wall = w; foreach (var d in docks) d.Repaint(); foreach (var b in bars) b.Repaint(); } };
+        look.Tick += (_, _) => { if (Glass.Stamp() is { } w && w != wall) { wall = w; foreach (var b in bars) b.Repaint(); } };
         look.Start();
-        // Um erro num painel não pode derrubar a barra e a dock.
+        // Um erro num painel não pode derrubar a barra.
         app.DispatcherUnhandledException += (_, e) =>
         {
             e.Handled = true;
@@ -122,26 +112,25 @@ static class Program
         return o;
     }
 
-    // Barra e painéis de verdade sobre o papel de parede, sem abrir nada na tela. Os ícones da bandeja são de exemplo.
-    static void PhotoBar(string file)
+    // Barra e painéis de verdade sobre o papel de parede, sem abrir nada na tela. Ícones de bandeja: arquivos indicados; ">" à frente vai para a direita.
+    static void PhotoBar(string file, string[] icons)
     {
         var mon = Native.Monitors().First(m => (m.i.Flags & 1) != 0);
         var r = mon.i.Monitor;
         var wall = Glass.Wallpaper(r);
         Media.Start(); Thread.Sleep(1500);
+        foreach (var i in icons) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)Tray.Icons.Count, Exe = i, Right = i[0] == '>', Pinned = true, Image = BitmapFrame.Create(new Uri(Path.GetFullPath(i.TrimStart('>'))), BitmapCreateOptions.None, BitmapCacheOption.OnLoad) });
         var apps = new Apps(true);
-        foreach (var a in apps.Refresh().Where(a => a.Icon != null).Take(6)) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)Tray.Icons.Count, Exe = a.Key, Image = a.Icon, Pinned = Tray.Icons.Count < 1 });
-        var bar = Draw(new BarView(r.Width, Glass.Frost(wall, (int)BarView.H, true), mon.h), r.Width, BarView.H);
-        var cards = new (Panel p, double x, double y)[]
-        {
-            (new Panel("a", new Calendar(), 292), r.Width - 700, BarView.Line), (new Panel("b", new ControlPanel(), 320), r.Width - 356, BarView.Line),
-        };
+        var view = new BarView(r.Width, Glass.Frost(wall, (int)BarView.H), mon.h, apps);
+        view.Row.Update(apps.Refresh(), Native.GetForegroundWindow());
+        var bar = Draw(view, r.Width, BarView.H);
+        var cards = new (Panel p, double x)[] { (new Panel("a", new Calendar(), 292), r.Width - 690), (new Panel("b", new ControlPanel(), 320), r.Width - 356) };
         var v = new DrawingVisual();
         using (var d = v.RenderOpen())
         {
             d.DrawImage(wall, new Rect(0, 0, r.Width, r.Height));
-            d.DrawImage(bar, new Rect(0, 0, r.Width, BarView.H));
-            foreach (var (p, x, y) in cards) { var i = Draw(p.Detach(), p.Width, double.PositiveInfinity); d.DrawImage(i, new Rect(x, y, i.PixelWidth, i.PixelHeight)); }
+            d.DrawImage(bar, new Rect(0, r.Height - BarView.H, r.Width, BarView.H));
+            foreach (var (p, x) in cards) { var i = Draw(p.Detach(), p.Width, double.PositiveInfinity); d.DrawImage(i, new Rect(x, r.Height - BarView.H - i.PixelHeight + 28, i.PixelWidth, i.PixelHeight)); }
         }
         var o = new RenderTargetBitmap(r.Width, r.Height, 96, 96, PixelFormats.Pbgra32);
         o.Render(v);
@@ -193,45 +182,22 @@ static class Program
                 Pump(300);
             }
             catch (Exception e) { o.Add($"FALHA painel {name}: {e}"); }
-        // Dock: presente na área vazia e no navegador; recolhida nos outros programas, voltando com o mouse na borda.
+        // Painel apoiado na barra: a base não sai do lugar quando o conteúdo cresce.
+        var up = new Panel("u", new ControlPanel(), 320); up.OpenUp(960, 1036, 0, 1920); Pump(300);
+        double base0 = up.Top + up.ActualHeight, h0 = up.ActualHeight; ((FrameworkElement)((System.Windows.Controls.Border)up.Content).Child).MinHeight = h0 + 60; Pump(200);
+        Is("painel abre para cima, visível", (Math.Round(base0), up.Opacity), (1036.0, 1.0)); Is("cresce para cima", (up.ActualHeight > h0, Math.Round(up.Top + up.ActualHeight)), (true, 1036.0)); up.Shut();
+        // Barra de verdade na área oculta: conta janelas, acompanha as que fecham e some em tela cheia.
         var scr = Native.Monitors().First(m => (m.i.Flags & 1) != 0); var sr = scr.i.Monitor;
-        var fake = new Native.POINT { X = sr.Left + 300, Y = sr.Top + 300 };
-        DockWindow.Cursor_ = () => fake;
-        var live = new Apps(true); var dw = new DockWindow(scr.h, sr, 1, live); dw.Show();
-        void Beat(int ms) { for (int i = 0; i < ms / 100; i++) { dw.Update(live.Refresh(), IntPtr.Zero); Pump(100); } }
-        Window Win() { var w = new Window { Title = "programa", Width = sr.Width, Height = sr.Height - 40, Left = sr.Left, Top = sr.Top + 40, WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false }; w.Show(); return w; }
-        Beat(400); Is("dock na área vazia", dw.Tucked, false);
-        var pw = Win(); Beat(800); Is("dock recolhida em programa comum", dw.Tucked, true);
-        fake.Y = sr.Bottom - 1; Beat(300); Is("mouse na borda, longe da dock, não chama", dw.Tucked, true);
-        fake.X = sr.Left + sr.Width / 2; Beat(300); Is("mouse na borda chama a dock", dw.Tucked, false);
-        fake.Y = sr.Bottom - 40; Beat(900); Is("fica enquanto o mouse está nela", dw.Tucked, false);
-        fake.Y = sr.Top + 300; Beat(900); Is("recolhe quando o mouse sai", dw.Tucked, true);
-        pw.WindowState = WindowState.Minimized; Beat(400); Is("volta ao minimizar", dw.Tucked, false);
-        pw.Close(); DockWindow.Browsers.Add(Path.GetFileNameWithoutExtension(Environment.ProcessPath));
-        var bw = Win(); Beat(900); Is("presente no navegador", dw.Tucked, false); bw.Close(); dw.Close();
+        var live = new Apps(true); var bw = new BarWindow(scr.h, sr, 1, live, 1); bw.Show();
+        var bh = new System.Windows.Interop.WindowInteropHelper(bw).Handle;
+        int me = 0; void Beat(int ms) { for (int i = 0; i < ms / 100; i++) { var l = live.Refresh(); bw.Update(l, IntPtr.Zero, live.Order); me = l.Where(a => a.Windows.Count > 0).Sum(a => a.Windows.Count); Pump(100); } }
+        Window Win(bool full) { var w = new Window { Title = "programa", Width = full ? sr.Width : 500, Height = full ? sr.Height : 400, Left = sr.Left, Top = sr.Top, WindowStyle = full ? WindowStyle.None : WindowStyle.SingleBorderWindow, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false }; w.Show(); return w; }
+        Beat(300); var w1 = Win(false); var w2 = Win(false); Beat(300); Is("conta duas janelas", me, 2);
+        w1.Close(); Beat(300); Is("percebe a que fechou", me, 1); w2.Close();
+        var wf = Win(true); Beat(600); Is("some em tela cheia", Native.IsWindowVisible(bh), false);
+        wf.Close(); Beat(600); Is("volta depois", Native.IsWindowVisible(bh), true); bw.Close();
         File.WriteAllLines(file, o);
         System.Diagnostics.Process.GetCurrentProcess().Kill();
-    }
-
-    // Desenha a dock de verdade sobre o papel de parede, sem abrir nada na tela.
-    static void Photo(string file, double mouse)
-    {
-        var mon = Native.Monitors().First(m => (m.i.Flags & 1) != 0).i.Monitor;
-        var wall = Glass.Wallpaper(mon);
-        var view = new DockView(mon.Width, DockWindow.H, Glass.Frost(wall, (int)DockWindow.H));
-        view.SetApps(new Apps(true).Refresh(), Native.GetForegroundWindow());
-        if (mouse >= 0) view.MouseAt(mouse);
-        view.Settle();
-        view.Measure(new Size(mon.Width, DockWindow.H)); view.Arrange(new Rect(0, 0, mon.Width, DockWindow.H)); view.UpdateLayout();
-        view.Settle(); view.UpdateLayout();
-        var dock = new RenderTargetBitmap(mon.Width, (int)DockWindow.H, 96, 96, PixelFormats.Pbgra32);
-        dock.Render(view);
-        var v = new DrawingVisual();
-        using (var d = v.RenderOpen()) { d.DrawImage(wall, new Rect(0, 0, mon.Width, mon.Height)); d.DrawImage(dock, new Rect(0, mon.Height - DockWindow.H, mon.Width, DockWindow.H)); }
-        var o = new RenderTargetBitmap(mon.Width, mon.Height, 96, 96, PixelFormats.Pbgra32);
-        o.Render(v);
-        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(o));
-        using var f = File.Create(file); enc.Save(f);
     }
 }
 
