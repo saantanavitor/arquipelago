@@ -2,7 +2,7 @@
 setlocal
 set "ORIGEM=%~dp0"
 set "CFG=%USERPROFILE%\.config\yasb"
-set "APP=%USERPROFILE%\.config\windows-ilhas"
+set "APP=%USERPROFILE%\.config\arquipelago"
 set "YASBC=%ProgramFiles%\YASB\yasbc.exe"
 
 echo [1/4] Instalando o YASB (aceite o pedido de administrador)...

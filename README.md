@@ -1,4 +1,4 @@
-# windows-ilhas
+# Arquipélago
 
 Uma cara nova para o Windows 11: ilhas translúcidas no topo da tela e uma busca que abre com **a tecla Windows**.
 
@@ -7,8 +7,8 @@ Não substitui nenhuma parte do Windows. A barra original continua lá, só se e
 ## Instalar
 
 ```
-git clone https://github.com/saantanavitor/windows-ilhas
-cd windows-ilhas
+git clone https://github.com/saantanavitor/arquipelago
+cd arquipelago
 instalar.cmd
 ```
 

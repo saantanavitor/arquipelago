@@ -1,7 +1,7 @@
 @echo off
 setlocal
 set "CFG=%USERPROFILE%\.config\yasb"
-set "APP=%USERPROFILE%\.config\windows-ilhas"
+set "APP=%USERPROFILE%\.config\arquipelago"
 set "YASBC=%ProgramFiles%\YASB\yasbc.exe"
 
 echo Devolvendo a barra e a tecla Windows...
