@@ -200,6 +200,7 @@ static class Program
         int me = 0; void Beat(int ms) { for (int i = 0; i < ms / 100; i++) { var l = live.Refresh(); bw.Update(l, IntPtr.Zero, live.Order); me = l.Where(a => a.Windows.Count > 0).Sum(a => a.Windows.Count); Pump(100); } }
         Window Win(bool full) { var w = new Window { Title = "programa", Width = full ? sr.Width : 500, Height = full ? sr.Height : 400, Left = sr.Left, Top = sr.Top, WindowStyle = full ? WindowStyle.None : WindowStyle.SingleBorderWindow, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false }; w.Show(); return w; }
         Beat(300); var w1 = Win(false); var w2 = Win(false); Beat(300); Is("conta duas janelas", me, 2);
+        var drift = bw.View.Row.PreviewDrift(); Is("prévia abre em cima do ícone", drift.Count > 0 && drift.All(d => Math.Abs(d) <= 1), true); o.Add("desvio da prévia: " + string.Join(" | ", drift));
         w1.Close(); Beat(300); Is("percebe a que fechou", me, 1); w2.Close();
         var wf = Win(true); Beat(600); Is("some em tela cheia", Native.IsWindowVisible(bh), false);
         wf.Close(); Beat(600); Is("volta depois", Native.IsWindowVisible(bh), true); bw.Close();

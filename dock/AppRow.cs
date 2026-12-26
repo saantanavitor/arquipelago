@@ -121,7 +121,7 @@ sealed class AppRow : StackPanel
         bool wants = it?.App?.Windows.Count > 0 && it != muted && !Full && open?.IsOpen != true;
         // Com janelas abertas a prévia já mostra o nome; sem elas, fica a dica comum.
         if (it != null) ToolTipService.SetIsEnabled(it, !(it.App?.Windows.Count > 0));
-        if (wants && (preview != null || ms >= 350)) OpenPreview(it.App, it.TranslatePoint(new Point(Cell / 2, 0), (UIElement)Parent).X);
+        if (wants && (preview != null || ms >= 350)) OpenPreview(it.App, CenterOf(it));
         else if (preview != null && !wants)
         {
             if (Full || preview.App.Windows.Count == 0) ClosePreview();
@@ -129,6 +129,21 @@ sealed class AppRow : StackPanel
             else if (ms >= 300) ClosePreview();
         }
         if (it == null && preview == null) { muted = null; watch.Stop(); }
+    }
+
+    /// <summary>Centro do ícone, contado do canto da barra inteira.</summary>
+    double CenterOf(Item it) => it.TranslatePoint(new Point(Cell / 2, 0), Window.GetWindow(this)).X;
+
+    /// <summary>Para a conferência: distância entre o centro da prévia e o do ícone, em cada app com janela.</summary>
+    public List<double> PreviewDrift()
+    {
+        var r = new List<double>();
+        foreach (var it in Children.OfType<Item>().Where(i => i.App?.Windows.Count > 0).ToList())
+        {
+            ClosePreview(); OpenPreview(it.App, CenterOf(it));
+            r.Add(Math.Round(preview.Left + preview.Width / 2 - it.PointToScreen(new Point(Cell / 2, 0)).X / Place.scale));
+        }
+        ClosePreview(); return r;
     }
 
     void OpenPreview(DockApp app, double? x)
