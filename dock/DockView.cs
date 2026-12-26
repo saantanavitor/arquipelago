@@ -34,6 +34,7 @@ sealed class DockView : Canvas
     public DockView(double width, double height, BitmapSource frostImage)
     {
         Width = width; Height = height; screenW = width;
+        Background = Brushes.Transparent; // sem isto o mouse não chega; fora do desenho, o Windows passa o clique adiante
         Border Layer(Brush b) => new() { CornerRadius = new CornerRadius(Radius), Background = b, IsHitTestVisible = false };
         shadow = Layer(new SolidColorBrush(Color.FromRgb(8, 9, 14)));
         shadow.Effect = new DropShadowEffect { BlurRadius = 30, ShadowDepth = 7, Direction = 270, Opacity = .5, Color = Colors.Black };
@@ -142,7 +143,7 @@ sealed class DockView : Canvas
             x0 += (Base + Gap) * it.Appear;
         }
         double left = left0 - before, x = left, floor = Height - Bottom - (GlassH - Base) / 2 - 1;
-        Item hover = null;
+        Item hover = null; double near = double.MaxValue;
         foreach (var it in Items)
         {
             if (it.Separated) { SetLeft(sep, x); SetTop(sep, Height - Bottom - GlassH / 2 - sep.Height / 2); x += SepW(it); }
@@ -157,7 +158,8 @@ sealed class DockView : Canvas
             it.Dot.Opacity = Toward(it.Dot.Opacity, run ? (it.Active ? 1 : .6) : 0, 14);
             it.Dot.Background = Brushes.White;
             SetLeft(it.Dot, x + (size - it.Dot.Width) / 2); SetTop(it.Dot, floor + 3.5);
-            if (over && mouse >= x - Gap / 2 && mouse < x + size + Gap / 2 && !it.Leaving) hover = it;
+            double away = Math.Abs(mouse - (x + size / 2)) - size / 2; // o ícone mais próximo, até na beirada
+            if (over && !it.Leaving && away < near) { near = away; hover = it; }
             x += size + Gap * it.Appear;
         }
         Hover = hover;

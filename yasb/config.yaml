@@ -28,7 +28,7 @@ bars:
       bottom: 0
       right: 10
     widgets:
-      left: ["busca", "apps"]
+      left: ["busca"]  # os apps ficam na dock
       center: ["relogio"]
       right: ["musica", "cpu", "memoria", "bandeja", "volume", "bateria", "energia"]
 

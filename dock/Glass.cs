@@ -22,6 +22,24 @@ static class Glass
         Native.RECT GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string m);
     }
 
+    /// <summary>Muda quando o papel de parede de algum monitor muda, inclusive em apresentação de slides.</summary>
+    public static string Stamp()
+    {
+        try
+        {
+            var dw = (IDesktopWallpaper)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD")));
+            var o = "";
+            for (uint i = 0; i < dw.GetMonitorDevicePathCount(); i++)
+            {
+                string f = dw.GetWallpaper(dw.GetMonitorDevicePathAt(i));
+                o += f + (File.Exists(f) ? File.GetLastWriteTimeUtc(f).Ticks : 0);
+            }
+            Marshal.ReleaseComObject(dw);
+            return o;
+        }
+        catch { return null; }
+    }
+
     /// <summary>Papel de parede de um monitor, no tamanho dele (modo "preencher").</summary>
     public static BitmapSource Wallpaper(Native.RECT mon)
     {

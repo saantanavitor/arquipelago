@@ -26,6 +26,8 @@ sealed class Apps
     readonly Dictionary<IntPtr, string> keyOf = new();
     List<string> pins;
     readonly bool readOnly;
+    /// <summary>Janelas abertas, da frente para trás.</summary>
+    public List<IntPtr> Order { get; private set; } = new();
 
     public Apps(bool readOnly = false)
     {
@@ -82,7 +84,13 @@ sealed class Apps
     {
         if (id != null && index.FirstOrDefault(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } a) return a;
         if (exe == null) return null;
-        if (index.FirstOrDefault(e => exe.Equals(e.Target, StringComparison.OrdinalIgnoreCase)) is { } b) return b;
+        // Vários atalhos podem apontar para o mesmo programa: vale o que tem o nome dele.
+        string file = Path.GetFileNameWithoutExtension(exe), product = null;
+        try { product = System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileDescription; } catch { }
+        if (file.Equals("explorer", StringComparison.OrdinalIgnoreCase)) return index.FirstOrDefault(e => e.Id == "Microsoft.Windows.Explorer");
+        if (index.Where(e => exe.Equals(e.Target, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(e => e.Name.Equals(product, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(e => e.Name.Contains(file, StringComparison.OrdinalIgnoreCase)).FirstOrDefault() is { } b) return b;
         // Programa que abre por um auxiliar: Steam usa steamwebhelper.exe, Discord usa Update.exe.
         return index.Where(e => e.Target != null && e.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
                 && Path.GetDirectoryName(e.Target) is { } d && d.Count(c => c == '\\') >= 2
@@ -122,6 +130,7 @@ sealed class Apps
     {
         var open = new List<IntPtr>();
         Native.EnumWindows((h, _) => { if (IsAppWindow(h)) open.Add(h); return true; }, IntPtr.Zero);
+        Order = open;
         foreach (var gone in keyOf.Keys.Except(open).ToList()) keyOf.Remove(gone);
         foreach (var a in known.Values) a.Windows.RemoveAll(h => !open.Contains(h));
 

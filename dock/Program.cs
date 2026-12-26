@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace Arquipelago;
 
@@ -14,24 +15,46 @@ static class Program
         if (args.Length >= 2 && args[0] == "--foto") { Photo(args[1], args.Length > 2 ? double.Parse(args[2]) : -1); return; }
 
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Arquipelago.Fechar");
-        if (args.Contains("--fechar")) { stop.Set(); return; }
+        if (args.Contains("--fechar")) { stop.Set(); Thread.Sleep(1200); Taskbar.Restore(); return; } // devolve a barra mesmo se a dock travou
         using var one = new Mutex(true, "Arquipelago.Unico", out bool first);
         if (!first) return;
         stop.Reset();
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var apps = new Apps(args.Contains("--teste"));
-        var docks = Native.Monitors().Select(m =>
+        bool test = args.Contains("--teste"); // roda fora da tela, sem mexer na barra
+        List<DockWindow> Build() => Native.Monitors().Select(m =>
         {
             Native.GetDpiForMonitor(m.h, 0, out int dpi, out _);
-            return new DockWindow(m.i.Monitor, dpi / 96.0, apps, args.Contains("--teste") ? 5000 : 0); // --teste: roda fora da tela
+            return new DockWindow(m.h, m.i.Monitor, dpi / 96.0, apps, test ? 5000 : 0);
         }).ToList();
-        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); foreach (var d in docks) d.Update(list, front); }
+        var docks = Build();
+        // O encerramento do WPF trava depois de um menu com foco; aqui a limpeza é feita e o processo acaba.
+        void Quit()
+        {
+            DockWindow.CloseMenu();
+            foreach (var d in docks) d.Close();
+            if (!test) Taskbar.Restore();
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
+        }
+        DockWindow.Quit = Quit;
+        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); foreach (var d in docks) d.Update(list, front); if (!test) Taskbar.Apply(); }
         Refresh();
         foreach (var d in docks) d.Show();
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        t.Tick += (_, _) => { if (stop.WaitOne(0)) app.Shutdown(); else Refresh(); };
+        t.Tick += (_, _) => { if (stop.WaitOne(0)) Quit(); else Refresh(); };
         t.Start();
+        // Mudou o papel de parede ou os monitores: refaz tudo.
+        var redo = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+        redo.Tick += (_, _) => { redo.Stop(); foreach (var d in docks) d.Close(); docks = Build(); Refresh(); foreach (var d in docks) d.Show(); };
+        void Later() => app.Dispatcher.BeginInvoke(() => { redo.Stop(); redo.Start(); });
+        SystemEvents.DisplaySettingsChanged += (_, _) => Later();
+        var wall = Glass.Stamp();
+        var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        look.Tick += (_, _) => { if (Glass.Stamp() is { } w && w != wall) { wall = w; Later(); } };
+        look.Start();
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => { if (!test) Taskbar.Restore(); };
+        app.SessionEnding += (_, _) => Quit();
         app.Run();
     }
 
@@ -54,5 +77,15 @@ static class Program
         o.Render(v);
         var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(o));
         using var f = File.Create(file); enc.Save(f);
+    }
+}
+
+static class Startup
+{
+    const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    public static bool On
+    {
+        get { using var k = Registry.CurrentUser.OpenSubKey(Run); return k?.GetValue("Arquipelago") != null; }
+        set { using var k = Registry.CurrentUser.CreateSubKey(Run); if (value) k.SetValue("Arquipelago", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Arquipelago", false); }
     }
 }
