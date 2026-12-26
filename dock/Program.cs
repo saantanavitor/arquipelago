@@ -190,6 +190,22 @@ static class Program
                 Pump(300);
             }
             catch (Exception e) { o.Add($"FALHA painel {name}: {e}"); }
+        // Dock: presente na área vazia e no navegador; recolhida nos outros programas, voltando com o mouse na borda.
+        var scr = Native.Monitors().First(m => (m.i.Flags & 1) != 0); var sr = scr.i.Monitor;
+        var fake = new Native.POINT { X = sr.Left + 300, Y = sr.Top + 300 };
+        DockWindow.Cursor_ = () => fake;
+        var live = new Apps(true); var dw = new DockWindow(scr.h, sr, 1, live); dw.Show();
+        void Beat(int ms) { for (int i = 0; i < ms / 100; i++) { dw.Update(live.Refresh(), IntPtr.Zero); Pump(100); } }
+        Window Win() { var w = new Window { Title = "programa", Width = sr.Width, Height = sr.Height - 40, Left = sr.Left, Top = sr.Top + 40, WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false }; w.Show(); return w; }
+        Beat(400); Is("dock na área vazia", dw.Tucked, false);
+        var pw = Win(); Beat(800); Is("dock recolhida em programa comum", dw.Tucked, true);
+        fake.Y = sr.Bottom - 1; Beat(300); Is("mouse na borda, longe da dock, não chama", dw.Tucked, true);
+        fake.X = sr.Left + sr.Width / 2; Beat(300); Is("mouse na borda chama a dock", dw.Tucked, false);
+        fake.Y = sr.Bottom - 40; Beat(900); Is("fica enquanto o mouse está nela", dw.Tucked, false);
+        fake.Y = sr.Top + 300; Beat(900); Is("recolhe quando o mouse sai", dw.Tucked, true);
+        pw.WindowState = WindowState.Minimized; Beat(400); Is("volta ao minimizar", dw.Tucked, false);
+        pw.Close(); DockWindow.Browsers.Add(Path.GetFileNameWithoutExtension(Environment.ProcessPath));
+        var bw = Win(); Beat(900); Is("presente no navegador", dw.Tucked, false); bw.Close(); dw.Close();
         File.WriteAllLines(file, o);
         System.Diagnostics.Process.GetCurrentProcess().Kill();
     }

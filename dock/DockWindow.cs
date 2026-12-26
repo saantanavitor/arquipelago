@@ -26,7 +26,9 @@ sealed class DockWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = mon.Left / scale; Top = (mon.Bottom + offset) / scale - H; Width = mon.Width / scale; Height = H;
         view = new DockView(Width, H, Glass.Frost(Glass.Wallpaper(mon), (int)(H * scale)));
+        view.RenderTransform = slide;
         Content = view;
+        edge.Tick += (_, _) => Edge();
         SourceInitialized += (_, _) =>
         {
             hwnd = new WindowInteropHelper(this).Handle;
@@ -38,7 +40,7 @@ sealed class DockWindow : Window
                 return IntPtr.Zero;
             });
         };
-        Closing += (_, _) => { watch.Stop(); ClosePreview(); };
+        Closing += (_, _) => { watch.Stop(); edge.Stop(); ClosePreview(); };
         MouseMove += (_, e) => Track(e.GetPosition(view));
         MouseLeave += (_, _) => { inside = false; view.MouseAt(null); };
         MouseLeftButtonUp += (_, _) => { if (view.Hover is { } it) { Mute(it); Click(it); } };
@@ -93,10 +95,55 @@ sealed class DockWindow : Window
         var top = apps.Order.FirstOrDefault(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor);
         bool full = Full = FullScreen(front) || FullScreen(top);
         var g = view.GlassRect;
-        view.Covering = apps.Order.Any(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor && Native.GetWindowRect(h, out var r)
-            && r.Bottom > mon.Bottom - (DockView.Bottom + DockView.GlassH) * mon.Width / Width && r.Right > mon.Left + g.Left * mon.Width / Width && r.Left < mon.Left + g.Right * mon.Width / Width);
+        double k = mon.Width / Width;
+        // A janela que está de fato atrás da dock: a primeira, de cima para baixo, que alcança o lugar dela.
+        var behind = apps.Order.FirstOrDefault(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor && Native.GetWindowRect(h, out var r)
+            && r.Bottom > mon.Bottom - (DockView.Bottom + DockView.GlassH) * k && r.Right > mon.Left + g.Left * k && r.Left < mon.Left + g.Right * k);
+        view.Covering = behind != IntPtr.Zero;
+        tuck = behind != IntPtr.Zero && !Browser(behind);
+        if (tuck) edge.Start();
+        else { edge.Stop(); Slide(false); }
         // Compara com o estado real da janela: seja qual for o motivo de ela ter sumido, ela volta.
         if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8);
+    }
+
+    // Fora dos navegadores a dock sai da frente e volta com o mouse na borda de baixo.
+    public static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
+        { "brave", "chrome", "msedge", "firefox", "opera", "vivaldi", "zen", "librewolf", "waterfox", "floorp", "chromium", "thorium", "arc" };
+    static readonly Dictionary<IntPtr, bool> browser = new();
+    static bool Browser(IntPtr h)
+    {
+        if (browser.TryGetValue(h, out bool b)) return b;
+        if (browser.Count > 300) browser.Clear();
+        // Site instalado como app (ex.: WhatsApp Web) roda no navegador, mas conta como app.
+        return browser[h] = Browsers.Contains(System.IO.Path.GetFileNameWithoutExtension(Native.ExeOf(h) ?? "")) && Native.AppIdOf(h)?.Contains("_crx_") != true;
+    }
+
+    /// <summary>Posição do mouse; os testes trocam por uma de mentira.</summary>
+    public static Func<Native.POINT> Cursor_ = () => { Native.GetCursorPos(out var c); return c; };
+    readonly System.Windows.Threading.DispatcherTimer edge = new() { Interval = TimeSpan.FromMilliseconds(60) };
+    readonly TranslateTransform slide = new();
+    bool tuck; DateTime wanted;
+    /// <summary>Recolhida para fora da tela.</summary>
+    public bool Tucked { get; private set; }
+
+    void Edge()
+    {
+        var c = Cursor_();
+        double k = mon.Width / Width, x = (c.X - mon.Left) / k, up = (mon.Bottom - c.Y) / k;
+        var g = view.GlassRect;
+        bool here = up > 0 && up <= (Tucked ? 2 : DockView.Bottom + DockView.GlassH + 12) && x >= g.Left - 40 && x <= g.Right + 40;
+        if (here || !Tucked && (inside || preview != null || open?.IsOpen == true)) { wanted = DateTime.UtcNow; if (!Full) Slide(false); }
+        else if ((DateTime.UtcNow - wanted).TotalMilliseconds > 450) Slide(true);
+    }
+
+    void Slide(bool down)
+    {
+        if (Tucked == down) return;
+        Tucked = down;
+        if (down) { inside = false; view.MouseAt(null); ClosePreview(); }
+        slide.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(down ? H : 0, TimeSpan.FromMilliseconds(220))
+        { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = down ? System.Windows.Media.Animation.EasingMode.EaseIn : System.Windows.Media.Animation.EasingMode.EaseOut } });
     }
 
     // Jogo ou vídeo em tela cheia neste monitor.
