@@ -14,6 +14,9 @@ static class Program
     {
         if (args.Length >= 2 && args[0] == "--foto") { Photo(args[1], args.Length > 2 ? double.Parse(args[2]) : -1); return; }
 
+        if (args.Length >= 2 && args[0] == "--foto-barra") { PhotoBar(args[1], args.Length > 2 ? args[2] : ""); return; }
+        if (args.Length >= 2 && args[0] == "--conferir") { Check(args[1]); return; }
+
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Arquipelago.Fechar");
         if (args.Contains("--fechar")) { stop.Set(); Thread.Sleep(1200); Taskbar.Restore(); return; } // devolve a barra mesmo se a dock travou
         using var one = new Mutex(true, "Arquipelago.Unico", out bool first);
@@ -29,33 +32,160 @@ static class Program
             return new DockWindow(m.h, m.i.Monitor, dpi / 96.0, apps, test ? 5000 : 0);
         }).ToList();
         var docks = Build();
+        List<BarWindow> BuildBars() => Native.Monitors().Select(m =>
+        {
+            Native.GetDpiForMonitor(m.h, 0, out int dpi, out _);
+            return new BarWindow(m.h, m.i.Monitor, dpi / 96.0, test ? 5000 : 0);
+        }).ToList();
+        var bars = BuildBars();
         // O encerramento do WPF trava depois de um menu com foco; aqui a limpeza é feita e o processo acaba.
         void Quit()
         {
-            DockWindow.CloseMenu();
+            DockWindow.CloseMenu(); Panel.ShutAll();
             foreach (var d in docks) d.Close();
+            foreach (var b in bars) b.Close();
             if (!test) Taskbar.Restore();
             System.Diagnostics.Process.GetCurrentProcess().Kill();
         }
         DockWindow.Quit = Quit;
-        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); foreach (var d in docks) d.Update(list, front); if (!test) Taskbar.Apply(); }
+        void Refresh() { var list = apps.Refresh(); var front = Native.GetForegroundWindow(); for (int i = 0; i < docks.Count; i++) { docks[i].Update(list, front); if (i < bars.Count) bars[i].Cover(docks[i].Full); } if (!test) Taskbar.Apply(); }
         Refresh();
         foreach (var d in docks) d.Show();
+        foreach (var b in bars) b.Show();
+        OpenSearch(app, apps, test);
+        void Each(Action<BarView> a) => app.Dispatcher.BeginInvoke(() => { foreach (var b in bars) a(b.View); });
+        Media.Changed += () => Each(v => v.ShowMedia());
+        Media.Start();
+        Tray.Changed += () => Each(v => v.ShowTray());
+        if (!test) Tray.Start(app.Dispatcher); // só pode haver uma bandeja por vez
+        int beat = 0;
+        var pulse = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        pulse.Tick += (_, _) =>
+        {
+            bool slow = beat++ % 4 == 0;
+            if (slow) { BarView.LastCpu = Stats.Cpu(); BarView.LastMem = Stats.Memory(); }
+            foreach (var b in bars) { b.View.ShowClock(); b.View.ShowVolume(); if (slow) b.View.ShowStats(); }
+        };
+        pulse.Start();
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         t.Tick += (_, _) => { if (stop.WaitOne(0)) Quit(); else Refresh(); };
         t.Start();
         // Mudou o papel de parede ou os monitores: refaz tudo.
         var redo = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
-        redo.Tick += (_, _) => { redo.Stop(); foreach (var d in docks) d.Close(); docks = Build(); Refresh(); foreach (var d in docks) d.Show(); };
+        redo.Tick += (_, _) => { redo.Stop(); Panel.ShutAll(); foreach (var d in docks) d.Close(); foreach (var b in bars) b.Close(); docks = Build(); bars = BuildBars(); Refresh(); foreach (var d in docks) d.Show(); foreach (var b in bars) b.Show(); };
         void Later() => app.Dispatcher.BeginInvoke(() => { redo.Stop(); redo.Start(); });
         SystemEvents.DisplaySettingsChanged += (_, _) => Later();
         var wall = Glass.Stamp();
         var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         look.Tick += (_, _) => { if (Glass.Stamp() is { } w && w != wall) { wall = w; Later(); } };
         look.Start();
+        // Um erro num painel não pode derrubar a barra e a dock.
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            try { File.AppendAllText(Path.Combine(Apps.Dir, "erros.log"), $"{DateTime.Now:s} {e.Exception}\n"); } catch { }
+        };
         AppDomain.CurrentDomain.UnhandledException += (_, _) => { if (!test) Taskbar.Restore(); };
         app.SessionEnding += (_, _) => Quit();
         app.Run();
+    }
+
+    // Busca no monitor onde está o mouse, pela lupa ou pela tecla Windows (que vira F24).
+    static void OpenSearch(Application app, Apps apps, bool test)
+    {
+        BarView.Search = () =>
+        {
+            Native.GetCursorPos(out var c);
+            var m = Native.Monitors().OrderByDescending(m => c.X >= m.i.Monitor.Left && c.X < m.i.Monitor.Right && c.Y >= m.i.Monitor.Top && c.Y < m.i.Monitor.Bottom).First();
+            Native.GetDpiForMonitor(m.h, 0, out int dpi, out _);
+            double k = dpi / 96.0; var r = m.i.Monitor;
+            new Search(apps.Index).Open((r.Left + r.Right) / 2 / k, (r.Top + r.Height * .18) / k, r.Left / k, r.Right / k);
+        };
+        if (test) return;
+        var src = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("Arquipelago atalho") { ParentWindow = new IntPtr(-3) });
+        src.AddHook((IntPtr _, int m, IntPtr _, IntPtr _, ref bool done) => { if (m == 0x312) { done = true; BarView.Search(); } return IntPtr.Zero; });
+        // Se outro programa ainda segura a tecla, tenta de novo até ela ficar livre.
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        t.Tick += (_, _) => { if (Native.RegisterHotKey(src.Handle, 1, 0x4000, 0x87)) t.Stop(); };
+        if (!Native.RegisterHotKey(src.Handle, 1, 0x4000, 0x87)) t.Start();
+        app.Exit += (_, _) => src.Dispose();
+    }
+
+    static BitmapSource Draw(UIElement e, double w, double h)
+    {
+        e.Measure(new Size(w, h)); var s = new Size(w, double.IsInfinity(h) ? e.DesiredSize.Height : h);
+        for (int i = 0; i < 2; i++) { e.Arrange(new Rect(s)); e.UpdateLayout(); }
+        var o = new RenderTargetBitmap((int)s.Width, (int)Math.Ceiling(s.Height), 96, 96, PixelFormats.Pbgra32);
+        o.Render(e);
+        return o;
+    }
+
+    // Barra e painéis de verdade sobre o papel de parede, sem abrir nada na tela. Os ícones da bandeja são de exemplo.
+    static void PhotoBar(string file, string query)
+    {
+        var mon = Native.Monitors().First(m => (m.i.Flags & 1) != 0);
+        var r = mon.i.Monitor;
+        var wall = Glass.Wallpaper(r);
+        Media.Start(); Stats.Cpu(); Thread.Sleep(1500);
+        BarView.LastCpu = Stats.Cpu(); BarView.LastMem = Stats.Memory();
+        var apps = new Apps(true);
+        foreach (var a in apps.Refresh().Where(a => a.Icon != null).Take(6)) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)Tray.Icons.Count, Exe = a.Key, Image = a.Icon, Pinned = Tray.Icons.Count < 3 });
+        var bar = Draw(new BarView(r.Width, Glass.Frost(wall, (int)BarView.H, true), mon.h), r.Width, BarView.H);
+        var search = new Search(apps.Index); search.SetText(query);
+        var cards = new (Panel p, double x, double y)[]
+        {
+            (new Panel("a", new Calendar(), 292), r.Width / 2 - 170, 40), (new Panel("b", new SoundPanel(), 300), r.Width - 640, 40), (new Panel("c", new PowerPanel(), 220), r.Width - 280, 40),
+            (new Panel("d", new TrayGrid(), 236), r.Width - 640, 400), (search, 20, 60),
+        };
+        var v = new DrawingVisual();
+        using (var d = v.RenderOpen())
+        {
+            d.DrawImage(wall, new Rect(0, 0, r.Width, r.Height));
+            d.DrawImage(bar, new Rect(0, 0, r.Width, BarView.H));
+            foreach (var (p, x, y) in cards) { var i = Draw(p.Detach(), p.Width, double.PositiveInfinity); d.DrawImage(i, new Rect(x, y, i.PixelWidth, i.PixelHeight)); }
+        }
+        var o = new RenderTargetBitmap(r.Width, r.Height, 96, 96, PixelFormats.Pbgra32);
+        o.Render(v);
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(o));
+        using (var f = File.Create(file)) enc.Save(f);
+        System.Diagnostics.Process.GetCurrentProcess().Kill();
+    }
+
+    // Conferência automática das partes que não dependem da tela.
+    static void Check(string file)
+    {
+        var o = new List<string>();
+        void Is(string what, object got, object want) => o.Add($"{(Equals(got, want) ? "ok   " : "FALHA")} {what}: {got}{(Equals(got, want) ? "" : $" (esperado {want})")}");
+        void Sum(string s, double want) => Is(s, Calc.Try(s, out double v) ? Math.Round(v, 6) : double.NaN, want);
+        Sum("2+3*4", 14); Sum("(2+3)*4", 20); Sum("1.500,50*2", 3001); Sum("200+10%", 220); Sum("50*10%", 5); Sum("2^3^2", 512); Sum("-2^2", -4); Sum("10/4", 2.5); Sum("7-10", -3); Sum("200-5*10%", 199.5);
+        foreach (var s in new[] { "2026-12-25", "brave", "10", "-5", "1/0", "(2", "2+", "" }) Is($"\"{s}\" não é conta", Calc.Try(s, out _), s == "2026-12-25");
+        Is("Carnaval 2027", Calendar.Holidays(2027).First(h => h.Value == "Carnaval").Key.ToString("dd/MM"), "09/02");
+        Is("Corpus Christi 2026", Calendar.Holidays(2026).First(h => h.Value == "Corpus Christi").Key.ToString("dd/MM"), "04/06");
+        var search = new Search(new Apps(true).Index);
+        foreach (var q in new[] { "brave", "calc", "som", "desligar", "fp", "2+2", "configuracoes" }) { search.SetText(q); o.Add($"busca \"{q}\": {string.Join(" | ", search.Titles)}"); }
+        o.Add($"som: {Sound.Read()} saídas: {string.Join(" | ", Sound.Outputs().Select(s => s.Name + (s.InUse ? "*" : "")))}");
+        Media.Start(); Stats.Cpu(); Thread.Sleep(1500);
+        o.Add($"música: {(Media.Now == null ? "nenhuma" : "encontrada")}  cpu {Stats.Cpu()}% memória {Stats.Memory()}% bateria {Stats.Battery()?.ToString() ?? "não tem"}");
+        // Painéis abertos de verdade. Rodar numa área de trabalho oculta, para não tirar o foco de ninguém.
+        void Pump(int ms) { var f = new DispatcherFrame(); var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) }; t.Tick += (_, _) => { t.Stop(); f.Continue = false; }; t.Start(); Dispatcher.PushFrame(f); }
+        var index = new Apps(true).Index;
+        foreach (var (name, make) in new (string, Func<Panel>)[] { ("busca", () => new Search(index)), ("relógio", () => new Panel("r", new Calendar(), 292)), ("som", () => new Panel("s", new SoundPanel(), 300)), ("bandeja", () => new Panel("b", new TrayGrid(), 236)), ("energia", () => new Panel("e", new PowerPanel(), 220)) })
+            try
+            {
+                var p = make(); p.Open(960, 40, 0, 1920); Pump(150);
+                bool shown = p.IsVisible;
+                var again = make(); again.Open(960, 40, 0, 1920); Pump(50);
+                bool toggled = !p.IsVisible && !again.IsVisible;
+                Pump(300);
+                var q = make(); q.Open(960, 40, 0, 1920); Pump(100);
+                q.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(q), 0, System.Windows.Input.Key.Escape) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+                Pump(50);
+                Is($"painel {name}: abre, fecha no segundo clique, fecha com Esc", (shown, toggled, !q.IsVisible), (true, true, true));
+                Pump(300);
+            }
+            catch (Exception e) { o.Add($"FALHA painel {name}: {e}"); }
+        File.WriteAllLines(file, o);
+        System.Diagnostics.Process.GetCurrentProcess().Kill();
     }
 
     // Desenha a dock de verdade sobre o papel de parede, sem abrir nada na tela.

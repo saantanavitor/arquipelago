@@ -19,9 +19,10 @@ sealed record Entry(string Name, string Id, string Target);
 /// <summary>Descobre os apps abertos e fixados.</summary>
 sealed class Apps
 {
-    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "arquipelago");
+    public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "arquipelago");
     static readonly string PinFile = Path.Combine(Dir, "dock.json");
     readonly List<Entry> index;
+    public IReadOnlyList<Entry> Index => index;
     readonly Dictionary<string, DockApp> known = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<IntPtr, string> keyOf = new();
     List<string> pins;

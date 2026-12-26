@@ -14,7 +14,7 @@ static class Taskbar
     public static bool Hidden = true;
 
     // Só as do Explorer: outros programas criam janelas com o mesmo nome.
-    static IEnumerable<IntPtr> Bars()
+    public static IEnumerable<IntPtr> Bars()
     {
         foreach (var cls in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" })
             for (IntPtr h = IntPtr.Zero; (h = FindWindowEx(IntPtr.Zero, h, cls, null)) != IntPtr.Zero;)
@@ -30,13 +30,14 @@ static class Taskbar
     public static void Restore() { Hidden = false; Apply(); }
 
     /// <summary>Reserva a base da tela: janelas maximizadas param acima da dock.</summary>
-    public static void Reserve(IntPtr hwnd, Native.RECT mon, int height)
+    public static void Reserve(IntPtr hwnd, Native.RECT mon, int height, bool top = false)
     {
         var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = hwnd, msg = 0x8000 + 77 };
         SHAppBarMessage(0, ref d);
-        d.edge = 3; d.rc = mon; d.rc.Top = mon.Bottom - height;
+        d.edge = top ? 1 : 3; d.rc = mon;
+        if (top) d.rc.Bottom = mon.Top + height; else d.rc.Top = mon.Bottom - height;
         SHAppBarMessage(2, ref d);
-        d.rc.Top = d.rc.Bottom - height;
+        if (top) d.rc.Bottom = d.rc.Top + height; else d.rc.Top = d.rc.Bottom - height;
         SHAppBarMessage(3, ref d);
     }
 

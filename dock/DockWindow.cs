@@ -51,13 +51,16 @@ sealed class DockWindow : Window
 
     void Track(Point p) => view.MouseAt(view.Hits(p) ? p.X : null);
 
+    /// <summary>Há algo em tela cheia neste monitor.</summary>
+    public bool Full { get; private set; }
+
     public void Update(List<DockApp> list, IntPtr front)
     {
         if (front != hwnd) lastFront = front;
         view.SetApps(list, Native.IsIconic(front) ? IntPtr.Zero : front);
         // Vale a janela que está por cima neste monitor, mesmo que você esteja usando o outro.
         var top = apps.Order.FirstOrDefault(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor);
-        bool full = FullScreen(front) || FullScreen(top);
+        bool full = Full = FullScreen(front) || FullScreen(top);
         // Compara com o estado real da janela: seja qual for o motivo de ela ter sumido, ela volta.
         if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8);
     }
@@ -120,7 +123,7 @@ sealed class DockWindow : Window
             Line();
             Add(Taskbar.Hidden ? "Mostrar a barra do Windows" : "Esconder a barra do Windows", () => { Taskbar.Hidden = !Taskbar.Hidden; Taskbar.Apply(); });
             Add(Startup.On ? "Não abrir com o Windows" : "Abrir com o Windows", () => Startup.On = !Startup.On);
-            Add("Fechar a dock", () => Quit());
+            Add("Fechar o Arquipélago", () => Quit());
             Popup(m);
             return;
         }
