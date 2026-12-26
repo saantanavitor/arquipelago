@@ -16,7 +16,7 @@ Sem Git: **Code → Download ZIP**, extraia e abra `instalar.cmd`.
 
 O instalador monta o programa no seu PC. Se faltar o .NET SDK da Microsoft, ele instala pelo winget. São até dois pedidos de administrador: um para o .NET, outro para a tecla. **Reinicie no fim** para a tecla valer.
 
-O programa fica em `%USERPROFILE%\.config\arquipelago`, abre com o Windows e não depende mais da pasta baixada. Para atualizar, `git pull` e `instalar.cmd` de novo. `desinstalar.cmd` desfaz tudo.
+O programa fica em `%USERPROFILE%\.config\arquipelago`, abre assim que você entra no Windows (por uma tarefa do Agendador, sem esperar a fila dos outros programas) e não depende mais da pasta baixada. Para atualizar, `git pull` e `instalar.cmd` de novo. `desinstalar.cmd` desfaz tudo.
 
 ## A tecla Windows
 

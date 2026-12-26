@@ -30,7 +30,8 @@ rmdir /s /q "%NOVO%"
 call "%ORIGEM%windows\barra-do-windows.cmd" esconder
 start "" "%EXE%"
 
-echo [4/4] Tecla Windows (aceite o pedido de administrador)...
+echo [4/4] Inicio rapido e tecla Windows (aceite o pedido de administrador)...
+call "%ORIGEM%windows\inicio-rapido.cmd" ligar
 if /i "%~1"=="sem-tecla" (echo Pulei: a busca abre com Alt + Espaco.) else call "%ORIGEM%windows\tecla-windows.cmd" busca
 echo Pronto.
 exit /b 0

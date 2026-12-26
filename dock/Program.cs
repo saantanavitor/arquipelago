@@ -33,6 +33,7 @@ static class Program
         if (args.Contains("--fechar")) { stop.Set(); Thread.Sleep(1200); Taskbar.Restore(); return; } // devolve a barra mesmo se o programa travou
         using var one = new Mutex(true, "Arquipelago.Unico" + own, out bool first);
         if (!first) return;
+        if (args.Contains("--inicio") && !Startup.Early()) return;
         stop.Reset();
         if (!test || args.Contains("--com-vigia")) Guard.Start(Array.IndexOf(args, "--voltou") is var fell and >= 0 && fell + 1 < args.Length && int.TryParse(args[fell + 1], out int falls) ? falls : 0, test);
 
@@ -41,7 +42,7 @@ static class Program
         // --teste --painel arquivo: anota no arquivo cada mudança de modo e de monitor.
         string diary = test && Array.IndexOf(args, "--painel") is var at && at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
         if (diary != null) SideWindow.Force = Memory.ReadOnly = true;
-        Projects.ReadOnly = test; Harness(apps);
+        Projects.ReadOnly = test;
         var modes = new Modes(); IntPtr gameAt = IntPtr.Zero;
         // O modo Trabalho continua ligado de um dia para o outro.
         if (!test) { if (Prefs.Get("trabalho")) modes.Choose(Mode.Trabalho); modes.Changed += () => { bool w = modes.Now == Mode.Trabalho; if (modes.Playing == null && Prefs.Get("trabalho") != w) Prefs.Set("trabalho", w); }; }
@@ -80,6 +81,8 @@ static class Program
         }
         Refresh();
         foreach (var b in bars) b.Show();
+        // Os ícones do Claude e do DeepSeek demoram um pouco: vêm depois que tudo já está à vista.
+        app.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { Harness(apps); foreach (var b in bars) (b as SideWindow)?.View.ShowProjects(); });
         OpenSearch(app, apps, test);
         void Each(Action<Docked> a) => app.Dispatcher.BeginInvoke(() => { foreach (var b in bars) a(b); });
         Media.Start();
@@ -352,6 +355,7 @@ static class Program
         some.RemoveAt(2); sw.View.ShowApps(some); Is("fechou, sai da lista", sw.View.AppsShown, 1);
         pm.See(new Game("Este", me_, "x", null, 0), "x", DateTime.UtcNow); sw.View.ShowApps(some); Is("o jogo aberto não entra", sw.View.AppsShown, 0); pm.See(null, null, DateTime.UtcNow.AddHours(7)); pm.See(null, null, DateTime.UtcNow.AddHours(8)); pm.Choose(Mode.Jogo);
         sw.View.ShowApps(Enumerable.Range(0, 15).Select(i => Da("App " + i, aw1)).ToList()); Full(Mode.Jogo, "Jogo com 15 apps abertos"); aw1.Close(); aw2.Close(); sw.View.ShowApps(new());
+        Is("início rápido respeita o desligado", (Startup.Wanted(true, null), Startup.Wanted(true, new byte[] { 2, 0 }), Startup.Wanted(true, new byte[] { 3, 0 }), Startup.Wanted(false, null)), (true, true, false, false));
         // Lista de jogos: tirar, trazer de volta e pôr os que não são reconhecidos.
         pm.Choose(Mode.Jogo); int had = sw.View.GamesShown; var off = Games.All.FirstOrDefault();
         if (off != null)
@@ -389,6 +393,20 @@ static class Program
 static class Startup
 {
     const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string Off = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    /// <summary>
+    /// Aberto pelo Agendador, logo que você entra: espera só a barra do Windows existir e já a esconde.
+    /// Falso se você desligou o "abrir com o Windows", aqui ou no Gerenciador de Tarefas.
+    /// </summary>
+    public static bool Early()
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(Off)) if (!Wanted(On, k?.GetValue("Arquipelago") as byte[])) return false;
+        for (int i = 0; i < 1200 && !Taskbar.Bars().Any(); i++) Thread.Sleep(25);
+        Taskbar.Apply(); return true;
+    }
+    // O Gerenciador de Tarefas guarda "desativado" como um número ímpar no primeiro byte.
+    public static bool Wanted(bool on, byte[] mark) => on && !(mark?.Length > 0 && (mark[0] & 1) == 1);
+
     public static bool On
     {
         get { using var k = Registry.CurrentUser.OpenSubKey(Run); return k?.GetValue("Arquipelago") != null; }

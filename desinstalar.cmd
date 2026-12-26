@@ -7,6 +7,7 @@ set "EXE=%APP%\app\Arquipelago.exe"
 echo Devolvendo a barra e a tecla Windows...
 if exist "%EXE%" "%EXE%" --fechar
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v Arquipelago /f >nul 2>&1
+call "%~dp0windows\inicio-rapido.cmd" desligar
 call "%~dp0windows\yasb-antigo.cmd"
 call "%~dp0windows\barra-do-windows.cmd" mostrar
 if /i not "%~1"=="sem-tecla" call "%~dp0windows\tecla-windows.cmd" normal
