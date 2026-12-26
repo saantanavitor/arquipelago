@@ -145,7 +145,7 @@ static class TrayButton
         b.MouseLeftButtonUp += (_, e) => { if (It() is not { } i) return; if (Keyboard.Modifiers == ModifierKeys.Alt) Tray.TogglePin(i); else if (Keyboard.Modifiers == ModifierKeys.Control) Tray.ToggleSide(i); else Tray.Click(i, false, false); };
         b.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2 && It() is { } i) Tray.Click(i, false, true, true); };
         b.MouseRightButtonDown += (_, e) => { if (It() is { } i) Tray.Click(i, true, true); };
-        b.MouseRightButtonUp += (_, e) => { if (It() is { } i) Tray.Click(i, true, false); };
+        b.MouseRightButtonUp += (_, e) => { if (It() is { } i) Tray.Click(i, true, false, false, PresentationSource.FromVisual(b) is System.Windows.Interop.HwndSource s ? s.Handle : IntPtr.Zero); };
         return b;
     }
     public static void Fill(Border b, TrayIcon i) { b.Tag = i; ((Image)b.Child).Source = i.Image; b.ToolTip = string.IsNullOrEmpty(i.Tip) ? null : i.Tip; }

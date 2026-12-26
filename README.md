@@ -61,13 +61,15 @@ A bateria só aparece em notebook.
 
 Na busca, digite "painel" e escolha **Painel lateral ou barra**. A barra do monitor principal fica só com os apps, e o resto vai para um painel na lateral da tela mais larga: relógio, saídas de som, volume por programa, música e ícones da bandeja.
 
-Quando um jogo abre, o painel entra sozinho no **modo Jogo**: mostra os volumes do jogo e da conversa e os seus outros jogos. Se o jogo abrir na tela do painel, ele vai para a outra. O programa só vê qual executável está aberto; não toca no jogo.
+Quando um jogo abre, o painel entra sozinho no **modo Jogo**: mostra os seus outros jogos e os apps abertos. O volume fica em ícones, o geral e o de cada programa com som: a rodinha do mouse muda, o clique silencia. Se o jogo abrir na tela do painel, ele vai para a outra. O programa só vê qual executável está aberto; não toca no jogo.
 
 No **modo Trabalho**, cada projeto tem um botão para o Claude e outro para o DeepSeek, que abrem já na pasta dele. O Claude abre pelo link do próprio app. O DeepSeek Harness não aceita pasta no link, então abre pela interface local dele (`dsh web`), só neste PC; ela fecha com o Arquipélago ou depois de meia hora sem janela. Use o painel ou o app do DeepSeek, um de cada vez: juntos, um apaga a lista de projetos do outro. Na primeira vez entram as pastas de Documentos que têm `.git`, `CLAUDE.md` ou `AGENTS.md`. A lista fica em `projetos.json`.
 
 Se o programa cair ou for encerrado à força, um vigia (`ArquipelagoVigia.exe`) abre de novo em poucos segundos; se cair várias vezes seguidas, a barra do Windows volta. Para fechar de verdade, use a opção de sair do menu.
 
 O cartão da música mostra a capa que o próprio player entrega ao Windows; nada é buscado na internet.
+
+Logo abaixo ficam os **apps abertos**: um clique traz o programa para a frente, mesmo com o jogo aberto. Com mais de uma janela, você escolhe qual; o botão direito fecha.
 
 Na lista de jogos, **adicionar** põe um jogo que o programa não reconheceu e traz de volta os que você tirou. Para tirar um, clique nele com o botão direito.
 

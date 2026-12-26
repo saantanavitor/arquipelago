@@ -8,32 +8,33 @@ using System.Windows.Media.Imaging;
 
 namespace Arquipelago;
 
-/// <summary>Barrinha de volume com ícone, nome e valor.</summary>
-sealed class Slide : Grid
+/// <summary>Volume de um programa: só o ícone e o número. A rodinha muda, o clique silencia.</summary>
+sealed class Knob : Border
 {
-    readonly Border fill = new() { HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(4), Background = Look.Accent, Height = 8 };
-    readonly Grid rail = new() { Height = 20, Background = Brushes.Transparent };
-    readonly TextBlock value = Look.Label("", 14, false, Look.Dim);
-    readonly Action<int> set; int level; bool mute;
+    readonly TextBlock value = Look.Label("", 12.5, false, Look.Dim); readonly FrameworkElement pic;
+    readonly Action<int> set; readonly Action<bool> silence; readonly string name; int level; bool mute; DateTime touched;
+    public string Text => value.Text;
 
-    public Slide(ImageSource icon, string glyph, string name, Action<int> set, Action<bool> silence)
+    public Knob(ImageSource icon, string glyph, string name, Action<int> set, Action<bool> silence)
     {
-        this.set = set; Margin = new Thickness(0, 5, 0, 3);
-        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(50) }); ColumnDefinitions.Add(new ColumnDefinition());
-        FrameworkElement pic = icon != null ? new Image { Source = icon, Width = 34, Height = 34 } : new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Background = Look.Hover, Child = Look.Glyph(glyph, 16) };
+        this.set = set; this.silence = silence; this.name = name; Margin = new Thickness(0, 0, 4, 0);
+        pic = icon != null ? new Image { Source = icon, Width = 34, Height = 34 } : new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Background = Look.Hover, Child = Look.Glyph(glyph, 16) };
         RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
-        var b = Look.Button(pic, () => { mute = !mute; silence(mute); Draw(); }, new Thickness(2)); b.HorizontalAlignment = HorizontalAlignment.Left; b.VerticalAlignment = VerticalAlignment.Center; b.ToolTip = "Mudo";
-        var n = Look.Label(name, 15); n.TextTrimming = TextTrimming.CharacterEllipsis; n.Margin = new Thickness(0, 0, 40, 0); value.HorizontalAlignment = HorizontalAlignment.Right;
-        rail.Children.Add(new Border { CornerRadius = new CornerRadius(4), Background = Look.Hover, Height = 8 }); rail.Children.Add(fill);
-        var s = new StackPanel { Children = { new Grid { Children = { n, value } }, rail } }; SetColumn(s, 1);
-        Children.Add(b); Children.Add(s);
-        void Go(int v) { level = Math.Clamp(v, 0, 100); if (level > 0) mute = false; set(level); Draw(); }
-        void Drag(MouseEventArgs e) => Go((int)Math.Round(e.GetPosition(rail).X / rail.ActualWidth * 100));
-        rail.MouseLeftButtonDown += (_, e) => { rail.CaptureMouse(); Drag(e); }; rail.MouseMove += (_, e) => { if (rail.IsMouseCaptured) Drag(e); }; rail.MouseLeftButtonUp += (_, _) => rail.ReleaseMouseCapture();
-        MouseWheel += (_, e) => { Go(level + (e.Delta > 0 ? 4 : -4)); e.Handled = true; }; rail.SizeChanged += (_, _) => Draw();
+        value.HorizontalAlignment = HorizontalAlignment.Center; value.Margin = new Thickness(0, 3, 0, 0);
+        Child = Look.Button(new StackPanel { Width = 38, Children = { pic, value } }, () => { touched = DateTime.UtcNow; mute = !mute; silence(mute); Draw(); }, new Thickness(6, 6, 6, 4), 12);
+        ToolTipService.SetInitialShowDelay(this, 350);
+        MouseWheel += (_, e) => { Turn(e.Delta > 0 ? 1 : -1); e.Handled = true; };
     }
-    public void Show(int l, bool m) { if (rail.IsMouseCaptured) return; level = l; mute = m; Draw(); }
-    void Draw() { fill.Width = Math.Max(0, rail.ActualWidth * level / 100); rail.Opacity = mute ? .35 : 1; value.Text = mute ? "mudo" : level.ToString(); }
+    /// <summary>Um passo da rodinha: 5 para cima ou para baixo.</summary>
+    public void Turn(int way)
+    {
+        touched = DateTime.UtcNow; level = Math.Clamp((level + way * 5) / 5 * 5, 0, 100);
+        if (mute && way > 0) { mute = false; silence(false); }
+        set(level); Draw();
+    }
+    // Logo depois de mexer, a leitura do Windows ainda pode ser a antiga.
+    public void Show(int l, bool m) { if ((DateTime.UtcNow - touched).TotalSeconds < 2) return; level = l; mute = m; Draw(); }
+    void Draw() { pic.Opacity = mute ? .35 : 1; value.Text = mute ? "mudo" : level.ToString(); ToolTip = name + "\nRodinha muda o volume, clique silencia"; }
 }
 
 /// <summary>O painel lateral: modos, relógio, jogo, volumes, música e programas.</summary>
@@ -45,14 +46,14 @@ sealed class SideView : Grid
     readonly ImageBrush frost;
     readonly TextBlock clock = Look.Label("", 62), date = Look.Label("", 15, false, Look.Dim), battery = Look.Label("", 15, false, Look.Dim);
     readonly TextBlock title = Look.Label("", 16.5), artist = Look.Label("", 14, false, Look.Dim), play = Look.Glyph("\uE768", 20), outName = Look.Label("", 14, true, Look.Dim), shelf = Look.Label("", 15.5);
-    readonly Border musicCard, listCard, shelfRow, trayCard, volumeCard, projectCard, clipCard;
+    readonly Border musicCard, listCard, shelfRow, trayCard, volumeCard, projectCard, clipCard, openCard;
     readonly Border cover; Media.Art shown;
     readonly StackPanel projects = new(), clips = new(); readonly ScrollViewer scroll;
     /// <summary>Um botão por aparelho de som: os ícones do TrocaFone ou, sem ele, as saídas do Windows.</summary>
     readonly WrapPanel phones = new() { Margin = new Thickness(-7, 0, 0, -3) };
-    readonly StackPanel volumes = new(); readonly Grid tabs = new(); readonly WrapPanel tray = new() { HorizontalAlignment = HorizontalAlignment.Center };
-    readonly System.Windows.Controls.Primitives.UniformGrid games = new() { Columns = 6 }; readonly TextBlock listHead = Look.Label("", 14, true, Look.Dim);
-    readonly Dictionary<string, Slide> rows = new(StringComparer.OrdinalIgnoreCase);
+    readonly StackPanel volumes = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(-7, 0, 0, 0) }; readonly Grid tabs = new(); readonly WrapPanel tray = new() { HorizontalAlignment = HorizontalAlignment.Center };
+    readonly System.Windows.Controls.Primitives.UniformGrid games = new() { Columns = 6 }, opened = new() { Columns = 6 }; readonly TextBlock listHead = Look.Label("", 14, true, Look.Dim);
+    readonly Dictionary<string, Knob> rows = new(StringComparer.OrdinalIgnoreCase);
     readonly Grid full, slim;
     public Action<Panel, FrameworkElement> OpenPanel = (_, _) => { };
     public Action Fold = () => { };
@@ -101,14 +102,15 @@ sealed class SideView : Grid
         plus = Look.Button(Look.Row(Look.Glyph("\uE710", 11, Look.Dim), plusText), () => OpenPanel(new GamePanel(), plus), new Thickness(7, 2, 7, 3), 8); plus.HorizontalAlignment = HorizontalAlignment.Right; plus.Margin = new Thickness(0, -3, -7, 2); plus.ToolTip = "Pôr um jogo na lista";
         listCard = Card(new StackPanel { Children = { new Grid { Children = { listHead, plus } }, new ScrollViewer { Content = games, MaxHeight = 170, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden } } });
 
-        trayCard = Card(tray); volumeCard = Card(volumes, "Volumes");
+        openCard = Card(new ScrollViewer { Content = opened, MaxHeight = 64, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden }, "Apps abertos"); openCard.Visibility = Visibility.Collapsed;
+        trayCard = Card(tray); volumeCard = Card(volumes); volumeCard.Padding = new Thickness(15, 7, 15, 6);
 
         var addText = Look.Label("Adicionar projeto", 14.5, false, Look.Dim);
         var add = Look.Button(Line(Look.Glyph("\uE710", 14, Look.Dim), addText, new Border()), Projects.Pick, new Thickness(9, 8, 8, 8), 13); add.Margin = new Thickness(-7, 2, -7, -5); add.ToolTip = "Escolher a pasta de um projeto";
         projectCard = Card(new StackPanel { Children = { new ScrollViewer { Content = projects, MaxHeight = 308, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Margin = new Thickness(-7, 0, -7, 0) }, add } }, "Projetos");
         clips.Margin = new Thickness(-7, 0, -7, -4); clipCard = Card(clips, "Últimos copiados");
 
-        var top = new StackPanel { Children = { new Border { CornerRadius = new CornerRadius(16), Background = Look.B(255, 255, 255, 18), Padding = new Thickness(5), Child = tabs }, new Grid { Children = { time, keys } }, Card(new StackPanel { Children = { outName, phones } }), projectCard, volumeCard, clipCard, musicCard, shelfRow, listCard } };
+        var top = new StackPanel { Children = { new Border { CornerRadius = new CornerRadius(16), Background = Look.B(255, 255, 255, 18), Padding = new Thickness(5), Child = tabs }, new Grid { Children = { time, keys } }, Card(new StackPanel { Children = { outName, phones } }), projectCard, volumeCard, clipCard, musicCard, shelfRow, listCard, openCard } };
         var body = new DockPanel(); DockPanel.SetDock(trayCard, Dock.Bottom); body.Children.Add(trayCard);
         scroll = new ScrollViewer { Content = top, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false }; body.Children.Add(scroll);
 
@@ -136,7 +138,7 @@ sealed class SideView : Grid
     /// <summary>Altura que o conteúdo pede, para conferir se cabe na tela.</summary>
     public double Needs { get { var body = (DockPanel)((Border)full.Children[3]).Child; double sum = 58;
         // Sem isto a medida vem guardada de antes, porque uma mudança lá dentro só sobe na próxima passada da tela.
-        foreach (var inner in new UIElement[] { projects, clips, volumes, games, phones, tray }) for (DependencyObject e = inner; e != null && e != this; e = VisualTreeHelper.GetParent(e) ?? LogicalTreeHelper.GetParent(e)) (e as UIElement)?.InvalidateMeasure();
+        foreach (var inner in new UIElement[] { projects, clips, volumes, games, opened, phones, tray }) for (DependencyObject e = inner; e != null && e != this; e = VisualTreeHelper.GetParent(e) ?? LogicalTreeHelper.GetParent(e)) (e as UIElement)?.InvalidateMeasure();
         foreach (FrameworkElement e in body.Children) { e.Measure(new Size(Wide - 58, double.PositiveInfinity)); sum += e.DesiredSize.Height; } body.InvalidateMeasure(); return sum; } }
     public string ListShown => listCard.Visibility == Visibility.Visible ? listHead.Text : null;
     public int GamesShown => games.Children.Count;
@@ -149,6 +151,40 @@ sealed class SideView : Grid
             var i = new Image { Source = Icons.Load(g.IconFrom) ?? Icons.Launcher(), Width = 46, Height = 46 }; RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality);
             var b = Look.Button(i, () => { Memory.Play(g.Id); BarView.Run(g.Launch); }, new Thickness(5), 13); b.ToolTip = g.Name + "\nBotão direito para tirar da lista"; b.MouseRightButtonUp += (_, _) => OpenPanel(new Panel("jogo" + g.Id, GameMenu(g), 260), b); b.HorizontalAlignment = HorizontalAlignment.Center; games.Children.Add(b);
         }
+    }
+
+    List<DockApp> apps = new(); string appSeen;
+    public int AppsShown => openCard.Visibility == Visibility.Visible ? opened.Children.Count : 0;
+
+    /// <summary>O que está aberto além do jogo, para voltar com um clique. Só refaz quando algo abre ou fecha.</summary>
+    public void ShowApps(List<DockApp> list)
+    {
+        apps = list; string dir = modes.Playing?.Folder;
+        bool Playing(DockApp a) => dir != null && a.Windows.Any(h => Native.ExeOf(h)?.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase) == true);
+        string now = modes.Now + dir + string.Join("|", list.Where(a => a.Windows.Count > 0).Select(a => a.Key + string.Join(",", a.Windows))); if (now == appSeen) return; appSeen = now;
+        var on = modes.Now != Mode.Jogo ? new() : list.Where(a => a.Windows.Count > 0 && !Playing(a)).ToList();
+        openCard.Visibility = on.Count > 0 ? Visibility.Visible : Visibility.Collapsed; opened.Children.Clear();
+        bool many = on.Count > 6; opened.Columns = many ? 8 : 6; double size = many ? 28 : 34; // muitos: menores, oito por fileira; a segunda aparece pela metade e rola
+        foreach (var a in on)
+        {
+            var i = new Image { Source = a.Icon ?? Icons.Launcher(), Width = size, Height = size }; RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality);
+            // Um ponto por janela, como na dock.
+            var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
+            for (int n = 0; n < Math.Min(a.Windows.Count, 4); n++) dots.Children.Add(new Border { Width = 4, Height = 3, CornerRadius = new CornerRadius(1.5), Background = Look.Dim, Margin = new Thickness(1.5, 0, 1.5, 0) });
+            Border b = null; void List() => OpenPanel(new Panel("app" + a.Key, AppMenu(a), 320), b);
+            b = Look.Button(new StackPanel { Children = { i, dots } }, () => { if (a.Windows.Count == 1) AppRow.Show(a.Windows[0]); else if (a.Windows.Count > 1) List(); }, new Thickness(8, 5, 8, 3), 13);
+            b.ToolTip = a.Name + "\nBotão direito para fechar"; b.MouseRightButtonUp += (_, _) => List(); b.HorizontalAlignment = HorizontalAlignment.Center; opened.Children.Add(b);
+        }
+    }
+
+    /// <summary>As janelas do app, cada uma pelo título, e o fechar.</summary>
+    static UIElement AppMenu(DockApp a)
+    {
+        var s = new StackPanel(); var all = a.Windows.ToList();
+        void Add(string icon, string text, Brush color, Action go) { var l = Look.Label(text, 13.5, true, color); l.TextTrimming = TextTrimming.CharacterEllipsis; s.Children.Add(Look.Button(Line(Look.Glyph(icon, 14, color), l, new Border()), () => { Panel.ShutAll(); go(); }, new Thickness(10, 9, 4, 9))); }
+        foreach (var h in all.Take(8)) Add("\uE737", Native.Title(h), Look.Fg, () => AppRow.Show(h));
+        Add("\uE8BB", all.Count > 1 ? $"Fechar as {all.Count} janelas" : "Fechar " + a.Name, Look.Warn, () => { foreach (var h in all) Native.PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); });
+        return s;
     }
 
     static UIElement GameMenu(Game g)
@@ -164,7 +200,7 @@ sealed class SideView : Grid
         projectCard.Visibility = work ? Visibility.Visible : Visibility.Collapsed; volumeCard.Visibility = work ? Visibility.Collapsed : Visibility.Visible;
         ShowProjects(); clipSeen = null; ShowClips();
         Games_(); listHead.Text = modes.Playing == null ? "Seus jogos" : "Outros jogos";
-        listCard.Visibility = play ? Visibility.Visible : Visibility.Collapsed;
+        listCard.Visibility = play ? Visibility.Visible : Visibility.Collapsed; ShowApps(apps);
     }
 
     public int ProjectsShown => projects.Children.Count;
@@ -233,28 +269,31 @@ sealed class SideView : Grid
         // O cartão pega as cores da capa.
         musicCard.Background = a == null ? Look.B(255, 255, 255, 17) : new ImageBrush(a.Tint) { Stretch = Stretch.Fill, Opacity = .3 };
     }
+    // Há títulos com quebra de linha, que esticariam o cartão.
+    static string OneLine(string s) => string.Join(" ", (s ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+    public string TitleShown => title.Text;
     public bool HasCover => shown != null;
 
     public void ShowMedia()
     {
         Art(Media.Cover);
         var t = Media.Now; musicCard.Visibility = t == null ? Visibility.Collapsed : Visibility.Visible; if (t == null) return;
-        title.Text = t.Title; artist.Text = t.Artist; artist.Visibility = t.Artist.Length > 0 ? Visibility.Visible : Visibility.Collapsed; play.Text = t.Playing ? "\uE769" : "\uE768";
+        title.Text = OneLine(t.Title); artist.Text = OneLine(t.Artist); artist.Visibility = t.Artist.Length > 0 ? Visibility.Visible : Visibility.Collapsed; play.Text = t.Playing ? "\uE769" : "\uE768";
     }
 
-    /// <summary>Geral, jogo, conversa e os outros programas com som: quatro no máximo.</summary>
+    /// <summary>Geral, jogo, conversa e os outros programas com som: seis no máximo.</summary>
     public void ShowSound((int level, bool mute)? all, List<Sound.App> apps, List<Sound.Output> outs)
     {
         string dir = modes.Playing?.Folder;
         int Rank(Sound.App a) => dir != null && a.Path.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase) ? 0 : a.Path.EndsWith("\\Discord.exe", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
-        var pick = apps.Where(a => a.Path != "").OrderBy(Rank).ThenBy(a => a.Name).Take(3).ToList();
+        var pick = apps.Where(a => a.Path != "").OrderBy(Rank).ThenBy(a => a.Name).Take(5).ToList();
         var want = new List<string> { "geral" }; want.AddRange(pick.Select(a => Rank(a) + a.Path));
         foreach (var gone in rows.Keys.Except(want, StringComparer.OrdinalIgnoreCase).ToList()) { volumes.Children.Remove(rows[gone]); rows.Remove(gone); }
-        if (!rows.ContainsKey("geral")) rows["geral"] = new Slide(null, "\uE995", "Geral", Sound.Set, _ => Sound.ToggleMute());
+        if (!rows.ContainsKey("geral")) rows["geral"] = new Knob(null, "\uE995", "Geral", Sound.Set, _ => Sound.ToggleMute());
         foreach (var a in pick)
         {
             string k = Rank(a) + a.Path;
-            if (!rows.ContainsKey(k)) rows[k] = new Slide(Icons.Load(a.Path), "\uE7F5", Rank(a) switch { 0 => "Jogo", 1 => "Conversa", _ => a.Name }, v => Sound.SetApp(a.Path, v), m => Sound.MuteApp(a.Path, m));
+            if (!rows.ContainsKey(k)) rows[k] = new Knob(Icons.Load(a.Path), "\uE7F5", Rank(a) switch { 0 => "Jogo", 1 => "Conversa", _ => a.Name }, v => Sound.SetApp(a.Path, v), m => Sound.MuteApp(a.Path, m));
             rows[k].Show(a.Level, a.Mute);
         }
         if (all is { } v) rows["geral"].Show(v.level, v.mute);
@@ -277,7 +316,7 @@ sealed class SideView : Grid
             b.ToolTip = o.Name; phones.Children.Add(b);
         }
     }
-    public List<string> VolumeKeys => volumes.Children.Cast<Slide>().Select(s => rows.First(r => r.Value == s).Key).ToList();
+    public List<string> VolumeKeys => volumes.Children.Cast<Knob>().Select(s => rows.First(r => r.Value == s).Key).ToList();
 
     public void ShowTray()
     {
@@ -340,6 +379,7 @@ sealed class SideWindow : Docked
         busy = true; // a lista de programas com som pode demorar: fora da tela, para nada engasgar
         Task.Run(() => (Sound.Read(), Sound.Apps(), Sound.Outputs())).ContinueWith(t => Dispatcher.BeginInvoke(() => { busy = false; if (t.IsCompletedSuccessfully) View.ShowSound(t.Result.Item1, t.Result.Item2, t.Result.Item3); }));
     }
+    public override void Update(List<DockApp> list, IntPtr front, List<IntPtr> order) { base.Update(list, front, order); View.ShowApps(list); }
     public override void ShowTray() => View.ShowTray();
     public override void ShowTools() => View.ShowTools();
 }

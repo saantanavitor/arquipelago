@@ -29,7 +29,7 @@ static class Sound
     public static void MuteApp(string path, bool mute) => Each((p, v) => { if (!p.Equals(path, StringComparison.OrdinalIgnoreCase)) return; var g = Guid.Empty; v.SetMute(mute, ref g); });
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> names = new();
-    static string NameOf(string path)
+    public static string NameOf(string path)
     {
         if (path == "") return "Sons do Windows";
         if (names.TryGetValue(path, out var n)) return n;

@@ -171,10 +171,12 @@ static class Tray
         Changed?.Invoke();
     }
 
-    public static void Click(TrayIcon i, bool right, bool down, bool twice = false)
+    /// <summary>from é a janela onde está o ícone. Como na barra do Windows, ela fica em foco antes do menu: sem isso, alguns programas fecham o menu na hora.</summary>
+    public static void Click(TrayIcon i, bool right, bool down, bool twice = false, IntPtr from = default)
     {
         if (i.Callback == 0) return;
         Native.GetWindowThreadProcessId((IntPtr)i.Hwnd, out int pid);
+        if (right && !down) { if (from != IntPtr.Zero) Native.SetForegroundWindow(from); Follow(pid, i.Exe); }
         AllowSetForegroundWindow(pid);
         void Send(int m)
         {
@@ -186,6 +188,57 @@ static class Tray
         Send(right ? (down ? 0x204 : 0x205) : (down ? 0x201 : 0x202));
         if (!down && i.Version >= 3) Send(right ? 0x7B : 0x400);
     }
+
+    static DispatcherTimer follow;
+    /// <summary>
+    /// Programas supõem os ícones no canto direito e podem abrir o menu no monitor vizinho: traz para junto do mouse.
+    /// E há os que derrubam o próprio menu (Blish HUD com o jogo aberto): aí o painel oferece o fechar dele.
+    /// </summary>
+    static void Follow(int pid, string exe)
+    {
+        follow?.Stop(); var before = Popups(pid); Native.GetCursorPos(out var c); var until = DateTime.UtcNow.AddSeconds(1); var menu = IntPtr.Zero; Pressed();
+        void Offer() => AppRow.Ask("Fechar " + Sound.NameOf(exe), () => End(pid));
+        var t = follow = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(15) };
+        t.Tick += (_, _) =>
+        {
+            if (Pressed()) { t.Stop(); return; }
+            // Passou o tempo e nenhum menu foi visto: o programa o derrubou rápido demais.
+            if (DateTime.UtcNow > until) { t.Stop(); if (menu == IntPtr.Zero && before.Count > 0 && Native.GetForegroundWindow() is var f && (Native.GetWindowThreadProcessId(f, out int own) == 0 || own != pid || before.Contains(f))) Offer(); return; }
+            if (menu != IntPtr.Zero)
+            {
+                if (Native.IsWindowVisible(menu)) return;
+                t.Stop(); Offer(); return;
+            }
+            foreach (var h in Popups(pid).Except(before))
+            {
+                if (!Native.GetWindowRect(h, out var r)) continue;
+                menu = h; until = DateTime.UtcNow.AddSeconds(1.5);
+                var m = Native.Monitors().Select(m => m.i.Monitor).FirstOrDefault(m => c.X >= m.Left && c.X < m.Right && c.Y >= m.Top && c.Y < m.Bottom);
+                if (Beside(r, c, m) is { } p) Native.SetWindowPos(h, IntPtr.Zero, p.X, p.Y, 0, 0, 0x15);
+                return;
+            }
+        };
+        t.Start();
+    }
+    /// <summary>Lugar novo do menu, ou null se ele já está no monitor do mouse.</summary>
+    public static (int X, int Y)? Beside(Native.RECT menu, Native.POINT c, Native.RECT mon)
+    {
+        int x = (menu.Left + menu.Right) / 2; if (mon.Width <= 0 || x >= mon.Left && x < mon.Right) return null;
+        return (Math.Clamp(c.X, mon.Left, Math.Max(mon.Left, mon.Right - menu.Width)), Math.Clamp(c.Y - menu.Height, mon.Top, Math.Max(mon.Top, mon.Bottom - menu.Height)));
+    }
+    static HashSet<IntPtr> Popups(int pid)
+    {
+        var o = new HashSet<IntPtr>();
+        EnumWindows((h, _) => { Native.GetWindowThreadProcessId(h, out int p); if (p == pid && Native.IsWindowVisible(h) && (Native.GetWindowLong(h, -16) & 0xC00000) != 0xC00000) o.Add(h); return true; }, IntPtr.Zero);
+        return o;
+    }
+    // Clique ou Esc desde a última pergunta: foi a pessoa que fechou o menu.
+    static bool Pressed() { bool o = false; foreach (int k in new[] { 1, 2, 27 }) o |= (GetAsyncKeyState(k) & 0x8001) != 0; return o; }
+    /// <summary>Pede para fechar, como o X da janela. Nada é encerrado à força.</summary>
+    static void End(int pid) { foreach (var h in Popups(pid)) Native.PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
 
     [StructLayout(LayoutKind.Sequential)] struct COPYDATA { public long dwData; public int cbData; public IntPtr lpData; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WNDCLASS { public int style; public IntPtr lpfnWndProc; public int a, b; public IntPtr hInstance, hIcon, hCursor, hbr; public string menu, lpszClassName; }

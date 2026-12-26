@@ -206,7 +206,7 @@ static class Program
             Clips.Add("https://github.com/saantanavitor/arquipelago"); Clips.Add("Texto que você copiou"); Shelf.Add(new[] { Environment.ProcessPath });
         }
         var v = new SideView(r.Width, r.Height, Glass.Frost(wall, r.Height), m.h, modes);
-        v.ShowSound(Sound.Read(), Sound.Apps(), Sound.Outputs()); v.ShowClock(true); v.ShowMedia();
+        v.ShowApps(apps.Refresh()); v.ShowSound(Sound.Read(), Sound.Apps(), Sound.Outputs()); v.ShowClock(true); v.ShowMedia();
         var img = Draw(v, SideView.Wide, r.Height);
         var d = new DrawingVisual(); using (var c = d.RenderOpen()) { c.DrawImage(wall, new Rect(0, 0, r.Width, r.Height)); c.DrawImage(img, new Rect(0, 0, img.PixelWidth, img.PixelHeight)); }
         var o = new RenderTargetBitmap(r.Width, r.Height, 96, 96, PixelFormats.Pbgra32); o.Render(d);
@@ -300,7 +300,11 @@ static class Program
         Is("Livre não mostra jogos", sw.View.ListShown, null); pm.See(ga, @"X:\Games\A\a.exe", DateTime.UtcNow); Pump(100); Is("com jogo aberto, mostra os outros", sw.View.ListShown, "Outros jogos");
         Sound.App Ap(string p, string n) => new(p, n, 50, false);
         sw.View.ShowSound((40, false), new() { Ap("", "Sons do Windows"), Ap(@"C:\b\brave.exe", "Brave"), Ap(@"C:\d\Discord.exe", "Discord"), Ap(@"X:\Games\A\bin\a.exe", "a"), Ap(@"C:\z\z.exe", "Z") }, new());
-        Is("volumes: geral, jogo, conversa, outro", string.Join(" ", sw.View.VolumeKeys.Select(k => Path.GetFileName(k))), "geral a.exe Discord.exe brave.exe");
+        Is("volumes: geral, jogo, conversa, outros", string.Join(" ", sw.View.VolumeKeys.Select(k => Path.GetFileName(k))), "geral a.exe Discord.exe brave.exe z.exe");
+        int heard = -1; bool? hush = null; var kn = new Knob(null, "", "x", v => heard = v, m => hush = m); kn.Show(52, false); kn.Turn(1); Is("rodinha para cima", (heard, kn.Text), (55, "55")); kn.Turn(-1); kn.Turn(-1); Is("rodinha para baixo", heard, 45);
+        kn.Show(90, false); Is("a leitura antiga não desfaz o que você acabou de mexer", kn.Text, "45"); for (int i = 0; i < 30; i++) kn.Turn(1); Is("para em 100", heard, 100); for (int i = 0; i < 30; i++) kn.Turn(-1); Is("e em 0", heard, 0);
+        var km = new Knob(null, "", "x", v => heard = v, m => hush = m); km.Show(40, true); Is("mudo aparece", km.Text, "mudo"); km.Turn(1); Is("aumentar tira do mudo", (hush, km.Text), ((bool?)false, "45"));
+        Media.Now = new Media.Track("Duas\r\n\r\nlinhas ", "Artista", true); sw.View.ShowMedia(); Is("título com quebra vira uma linha", sw.View.TitleShown, "Duas linhas");
         Media.Now = new Media.Track("Música com um nome bem comprido para testar o corte no fim", "Artista", true); sw.View.ShowMedia(); Shelf.Add(new[] { Environment.ProcessPath }); sw.View.ShowTools();
         for (int i = 0; i < 14; i++) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)(900 + i), Exe = "x" + i, Right = i < 3, Pinned = true, Image = Icons.Launcher() }); sw.View.ShowTray(); Is("fones: um botão por ícone do TrocaFone", sw.View.PhonesShown, 3);
         Pump(300); Is($"tudo cheio cabe em 1080 (pede {sw.View.Needs:0})", sw.View.Needs <= 1080, true); Shelf.Clear();
@@ -341,6 +345,13 @@ static class Program
         int Handles() { using var me = System.Diagnostics.Process.GetCurrentProcess(); return me.HandleCount; }
         Sound.Outputs(true); Sound.Apps(); Sound.Read(); int before = Handles(); for (int i = 0; i < 60; i++) { Sound.Outputs(true); Sound.Apps(); Sound.Read(); }
         int grew = Handles() - before; Is($"60 leituras do som não acumulam recursos ({grew})", grew < 40, true);
+        // Apps abertos: todos menos o jogo, só na aba Jogo.
+        var aw1 = Win(false); var aw2 = Win(false); Pump(200); string me_ = Path.GetDirectoryName(Environment.ProcessPath); DockApp Da(string k, params Window[] w) => new() { Key = k, Name = k, Windows = w.Select(x => new System.Windows.Interop.WindowInteropHelper(x).Handle).ToList() };
+        var some = new List<DockApp> { Da("Navegador", aw1, aw2), Da("Fechado"), Da("Música", aw2) }; pm.Choose(Mode.Jogo); sw.View.ShowApps(some); Is("apps abertos: só os que têm janela", sw.View.AppsShown, 2);
+        pm.Choose(Mode.Livre); Is("no Livre a seção não aparece", sw.View.AppsShown, 0); pm.Choose(Mode.Jogo); Is("e volta na aba Jogo", sw.View.AppsShown, 2);
+        some.RemoveAt(2); sw.View.ShowApps(some); Is("fechou, sai da lista", sw.View.AppsShown, 1);
+        pm.See(new Game("Este", me_, "x", null, 0), "x", DateTime.UtcNow); sw.View.ShowApps(some); Is("o jogo aberto não entra", sw.View.AppsShown, 0); pm.See(null, null, DateTime.UtcNow.AddHours(7)); pm.See(null, null, DateTime.UtcNow.AddHours(8)); pm.Choose(Mode.Jogo);
+        sw.View.ShowApps(Enumerable.Range(0, 15).Select(i => Da("App " + i, aw1)).ToList()); Full(Mode.Jogo, "Jogo com 15 apps abertos"); aw1.Close(); aw2.Close(); sw.View.ShowApps(new());
         // Lista de jogos: tirar, trazer de volta e pôr os que não são reconhecidos.
         pm.Choose(Mode.Jogo); int had = sw.View.GamesShown; var off = Games.All.FirstOrDefault();
         if (off != null)
@@ -361,6 +372,9 @@ static class Program
         // Teclado: só o ABNT2 passa.
         Dictionary<string, string> Kb(params string[] v) => v.Select(x => x.Split('=')).ToDictionary(x => x[0], x => x[1]);
         var sub = Kb("d0010416=00010416", "d0020416=00020409");
+        // Menu de um ícone que abriu no monitor vizinho vem para junto do mouse.
+        Native.RECT Rc(int l, int tp, int r, int bt) => new() { Left = l, Top = tp, Right = r, Bottom = bt }; var at2 = new Native.POINT { X = 1980, Y = 1023 }; var wide = Rc(1920, 0, 4480, 1080);
+        Is("menu no monitor errado volta; no certo, fica", (Tray.Beside(Rc(1673, 897, 1920, 1023), at2, wide), Tray.Beside(Rc(1990, 897, 2237, 1023), at2, wide)), (((int, int)?)(1980, 897), ((int, int)?)null));
         // O GW2 carrega o teclado americano para traduzir as teclas; a trava do ABNT2 não pode tirá-lo.
         var us = LoadKeyboardLayout("00000409", 0x80); for (int i = 0; i < 3; i++) Layouts.Guard(); Is("teclado que um jogo carregou continua valendo", MapVirtualKeyEx(0x11, 1, us), 0x57);
         Is("teclado: os três de antes, só ABNT2, só internacional, vazio", (Layouts.Only(Kb("1=d0010416", "2=00000416", "3=d0020416"), sub), Layouts.Only(Kb("1=d0010416"), sub), Layouts.Only(Kb("1=d0020416"), sub), Layouts.Only(Kb(), sub)), (false, true, false, false));

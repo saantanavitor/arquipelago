@@ -95,7 +95,7 @@ sealed class AppRow : StackPanel
         if (it.App.Launch.StartsWith("shell:")) Open("explorer.exe", it.App.Launch); else Open(it.App.Launch);
     }
 
-    static void Show(IntPtr h) { if (Native.IsIconic(h)) Native.ShowWindowAsync(h, 9); Native.SetForegroundWindow(h); }
+    public static void Show(IntPtr h) { if (Native.IsIconic(h)) Native.ShowWindowAsync(h, 9); Native.SetForegroundWindow(h); }
 
     void Click(Item it)
     {
@@ -169,6 +169,13 @@ sealed class AppRow : StackPanel
         m.IsOpen = true;
         if (PresentationSource.FromVisual(m) is HwndSource s) Native.SetForegroundWindow(s.Handle);
         m.Focus();
+    }
+
+    /// <summary>Menu de uma opção só, junto do mouse.</summary>
+    public static void Ask(string text, Action a)
+    {
+        var m = new ContextMenu { Style = MenuStyle, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        var i = new MenuItem { Header = text, Style = ItemStyle }; i.Click += (_, _) => a(); m.Items.Add(i); Popup(m);
     }
 
     void Menu(Item it)
