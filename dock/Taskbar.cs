@@ -29,15 +29,14 @@ static class Taskbar
 
     public static void Restore() { Hidden = false; Apply(); }
 
-    /// <summary>Reserva a base da tela: janelas maximizadas param acima da dock.</summary>
-    public static void Reserve(IntPtr hwnd, Native.RECT mon, int height, bool top = false)
+    /// <summary>Reserva o topo da tela: janelas maximizadas começam abaixo da faixa.</summary>
+    public static void Reserve(IntPtr hwnd, Native.RECT mon, int height)
     {
         var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = hwnd, msg = 0x8000 + 77 };
         SHAppBarMessage(0, ref d);
-        d.edge = top ? 1 : 3; d.rc = mon;
-        if (top) d.rc.Bottom = mon.Top + height; else d.rc.Top = mon.Bottom - height;
+        d.edge = 1; d.rc = mon; d.rc.Bottom = mon.Top + height;
         SHAppBarMessage(2, ref d);
-        if (top) d.rc.Bottom = d.rc.Top + height; else d.rc.Top = d.rc.Bottom - height;
+        d.rc.Bottom = d.rc.Top + height;
         SHAppBarMessage(3, ref d);
     }
 

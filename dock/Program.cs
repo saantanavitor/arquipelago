@@ -15,6 +15,7 @@ static class Program
         if (args.Length >= 2 && args[0] == "--foto") { Photo(args[1], args.Length > 2 ? double.Parse(args[2]) : -1); return; }
 
         if (args.Length >= 2 && args[0] == "--foto-barra") { PhotoBar(args[1]); return; }
+        if (args.Length >= 2 && args[0] == "--foto-previa") { PhotoPreview(args[1..]); return; }
         if (args.Length >= 2 && args[0] == "--conferir") { Check(args[1]); return; }
 
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Arquipelago.Fechar");
@@ -144,6 +145,16 @@ static class Program
         var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(o));
         using (var f = File.Create(file)) enc.Save(f);
         System.Diagnostics.Process.GetCurrentProcess().Kill();
+    }
+
+    // Mostra por um instante, sem tirar o foco, a prévia das janelas indicadas.
+    static void PhotoPreview(string[] handles)
+    {
+        var r = Native.Monitors().OrderBy(m => m.i.Monitor.Left).Last().i.Monitor;
+        var p = new Preview(new DockApp { Windows = handles.Select(h => (IntPtr)long.Parse(h)).ToList() }, r.Left + r.Width / 2, r.Bottom - 100, r.Left, r.Width, 1, _ => { });
+        p.Show();
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; t.Tick += (_, _) => System.Diagnostics.Process.GetCurrentProcess().Kill(); t.Start();
+        Dispatcher.Run();
     }
 
     // Conferência automática das partes que não dependem da tela.

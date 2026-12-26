@@ -119,24 +119,23 @@ static class TrayButton
     public static void Fill(Border b, TrayIcon i) { b.Tag = i; ((Image)b.Child).Source = i.Image; b.ToolTip = string.IsNullOrEmpty(i.Tip) ? null : i.Tip; }
 }
 
-/// <summary>Programas em segundo plano que não estão fixados.</summary>
+/// <summary>Ícones que o usuário tirou da faixa.</summary>
 sealed class TrayGrid : StackPanel
 {
     readonly WrapPanel wrap = new();
-    readonly TextBlock none = Look.Label("Nenhum outro programa aqui.", 12.5, false, Look.Dim);
     public TrayGrid()
     {
-        Children.Add(none); Children.Add(wrap);
-        var tip = Look.Label("Alt + clique fixa ou solta um ícone", 11, false, Look.Dim); tip.Margin = new Thickness(4, 9, 0, 0);
+        Children.Add(wrap);
+        var tip = Look.Label("Alt + clique leva o ícone de volta para a faixa", 11, false, Look.Dim); tip.Margin = new Thickness(4, 9, 0, 0);
         Children.Add(tip);
         Show();
-        Loaded += (_, _) => Tray.Changed += Show;
+        Loaded += (_, _) => { Tray.Changed += Show; Show(); };
         Unloaded += (_, _) => Tray.Changed -= Show;
     }
     void Show()
     {
         var l = Tray.Icons.Where(i => !i.Pinned && !i.Hidden && i.Image != null).ToList();
-        none.Visibility = l.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (Parent is Border card) card.Visibility = l.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         while (wrap.Children.Count > l.Count) wrap.Children.RemoveAt(wrap.Children.Count - 1);
         while (wrap.Children.Count < l.Count) { var b = TrayButton.New(); b.Padding = new Thickness(11); wrap.Children.Add(b); }
         for (int i = 0; i < l.Count; i++) TrayButton.Fill((Border)wrap.Children[i], l[i]);
@@ -274,6 +273,6 @@ sealed class BarWindow : Window
         Closing += (_, _) => { Taskbar.Release(hwnd); };
     }
 
-    public void Reserve() { if (offset == 0 && hwnd != IntPtr.Zero) Taskbar.Reserve(hwnd, mon, (int)(BarView.Line * scale), true); }
+    public void Reserve() { if (offset == 0 && hwnd != IntPtr.Zero) Taskbar.Reserve(hwnd, mon, (int)(BarView.Line * scale)); }
     public void Cover(bool full) { if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8); }
 }

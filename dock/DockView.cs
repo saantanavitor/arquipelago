@@ -15,18 +15,19 @@ sealed class DockView : Canvas
     public sealed class Item
     {
         public DockApp App; public string Label; public bool Launcher, Bin;
-        public Image Img; public Border Dot;
+        public Image Img; public StackPanel Dots; public double DotW = 4;
         public double Appear, Size, X, Bounce = -1; public bool Leaving, Active;
         public bool Separated => Bin;
     }
 
     public readonly List<Item> Items = new();
-    readonly Border shadow, frost, tint, rim, tip;
+    readonly Border shadow, frost, tint, solid, rim, tip;
     readonly Rectangle sep;
     readonly TextBlock tipText;
     readonly ImageBrush frostBrush;
     readonly double screenW;
     double mouse = double.NaN, lastMouse, zoom, tipAlpha;
+    bool covering, quiet;
     TimeSpan last;
     bool ticking;
     public Item Hover { get; private set; }
@@ -41,6 +42,7 @@ sealed class DockView : Canvas
         frostBrush = new ImageBrush(frostImage) { ViewportUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
         frost = Layer(frostBrush);
         tint = Layer(new LinearGradientBrush(Color.FromArgb(120, 34, 36, 50), Color.FromArgb(160, 16, 17, 26), 90));
+        solid = Layer(Look.B(26, 27, 38)); solid.Opacity = 0;
         rim = Layer(null);
         rim.BorderThickness = new Thickness(1);
         rim.BorderBrush = new LinearGradientBrush(Color.FromArgb(105, 255, 255, 255), Color.FromArgb(26, 255, 255, 255), 90);
@@ -53,7 +55,7 @@ sealed class DockView : Canvas
             BorderBrush = new SolidColorBrush(Color.FromArgb(48, 255, 255, 255)),
             Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 3, Direction = 270, Opacity = .4 },
         };
-        foreach (var e in new UIElement[] { shadow, frost, tint, rim, sep, tip }) Children.Add(e);
+        foreach (var e in new UIElement[] { shadow, frost, tint, solid, rim, sep, tip }) Children.Add(e);
         SetZIndex(tip, 100);
         Add(new Item { Launcher = true, Label = "Iniciar" }, Icons.Launcher(), 0);
         Add(new Item { Bin = true, Label = "Lixeira" }, Icons.Load("shell:RecycleBinFolder"), 1);
@@ -63,8 +65,8 @@ sealed class DockView : Canvas
     {
         it.Img = new Image { Source = icon, Stretch = Stretch.Fill, IsHitTestVisible = false };
         RenderOptions.SetBitmapScalingMode(it.Img, BitmapScalingMode.HighQuality);
-        it.Dot = new Border { Height = 4, CornerRadius = new CornerRadius(2), IsHitTestVisible = false, Opacity = 0 };
-        Children.Add(it.Img); Children.Add(it.Dot);
+        it.Dots = new StackPanel { Orientation = Orientation.Horizontal, Height = 4, IsHitTestVisible = false, Opacity = 0 };
+        Children.Add(it.Img); Children.Add(it.Dots);
         Items.Insert(at, it);
     }
 
@@ -86,6 +88,10 @@ sealed class DockView : Canvas
     }
 
     public void MouseAt(double? x) { mouse = x ?? double.NaN; if (x != null) lastMouse = x.Value; Wake(); }
+    /// <summary>Há uma janela por baixo: o vidro vira um fundo sólido, porque ali não é mais papel de parede.</summary>
+    public bool Covering { set { if (covering != value) { covering = value; Wake(); } } }
+    /// <summary>Esconde o nome do app enquanto a prévia está aberta.</summary>
+    public bool Quiet { set { if (quiet != value) { quiet = value; Wake(); } } }
     public void StartBounce(Item it) { it.Bounce = 0; Wake(); }
 
     void Wake() { if (ticking) return; ticking = true; last = TimeSpan.Zero; CompositionTarget.Rendering += Tick; }
@@ -116,10 +122,11 @@ sealed class DockView : Canvas
         }
         bool over = !double.IsNaN(mouse);
         zoom = Toward(zoom, over ? 1 : 0, 16);
+        solid.Opacity = Toward(solid.Opacity, covering ? .93 : 0, 12);
         foreach (var it in Items.ToList())
         {
             it.Appear = Toward(it.Appear, it.Leaving ? 0 : 1, 12);
-            if (it.Leaving && it.Appear == 0) { Children.Remove(it.Img); Children.Remove(it.Dot); Items.Remove(it); }
+            if (it.Leaving && it.Appear == 0) { Children.Remove(it.Img); Children.Remove(it.Dots); Items.Remove(it); }
             if (it.Bounce >= 0)
             {
                 // Pula até a janela abrir, sempre terminando no chão.
@@ -153,11 +160,17 @@ sealed class DockView : Canvas
             it.Img.Opacity = it.Appear;
             SetLeft(it.Img, x); SetTop(it.Img, floor - size - hop);
             bool run = it.App?.Windows.Count > 0;
-            double dw = Toward(it.Dot.ActualWidth > 0 || !double.IsNaN(it.Dot.Width) ? it.Dot.Width : 4, it.Active ? 14 : 4, 18);
-            it.Dot.Width = double.IsNaN(dw) ? 4 : dw;
-            it.Dot.Opacity = Toward(it.Dot.Opacity, run ? (it.Active ? 1 : .6) : 0, 14);
-            it.Dot.Background = Brushes.White;
-            SetLeft(it.Dot, x + (size - it.Dot.Width) / 2); SetTop(it.Dot, floor + 3.5);
+            // Um ponto por janela aberta, até quatro; o primeiro se alonga no app em uso.
+            int dots = Math.Clamp(it.App?.Windows.Count ?? 0, 1, 4);
+            if (run || it.Dots.Children.Count == 0)
+            {
+                while (it.Dots.Children.Count > dots) it.Dots.Children.RemoveAt(it.Dots.Children.Count - 1);
+                while (it.Dots.Children.Count < dots) it.Dots.Children.Add(new Border { Width = 4, Height = 4, CornerRadius = new CornerRadius(2), Background = Brushes.White, Margin = new Thickness(it.Dots.Children.Count == 0 ? 0 : 3, 0, 0, 0) });
+            }
+            it.DotW = Toward(it.DotW, it.Active ? 12 : 4, 18);
+            ((Border)it.Dots.Children[0]).Width = it.DotW;
+            it.Dots.Opacity = Toward(it.Dots.Opacity, run ? (it.Active ? 1 : .65) : 0, 14);
+            SetLeft(it.Dots, x + (size - it.DotW - (it.Dots.Children.Count - 1) * 7) / 2); SetTop(it.Dots, floor + 3.5);
             double away = Math.Abs(mouse - (x + size / 2)) - size / 2; // o ícone mais próximo, até na beirada
             if (over && !it.Leaving && away < near) { near = away; hover = it; }
             x += size + Gap * it.Appear;
@@ -165,11 +178,11 @@ sealed class DockView : Canvas
         Hover = hover;
 
         double gl = left - PadX, gw = baseW + total + 2 * PadX, gt = Height - Bottom - GlassH;
-        foreach (var b in new[] { shadow, frost, tint, rim }) { SetLeft(b, gl); SetTop(b, gt); b.Width = gw; b.Height = GlassH; }
+        foreach (var b in new[] { shadow, frost, tint, solid, rim }) { SetLeft(b, gl); SetTop(b, gt); b.Width = gw; b.Height = GlassH; }
         frostBrush.Viewport = new Rect(-gl, -gt, Width, Height);
         GlassRect = new Rect(gl, gt, gw, GlassH);
 
-        tipAlpha = Toward(tipAlpha, hover != null ? 1 : 0, 20);
+        tipAlpha = Toward(tipAlpha, hover != null && !quiet ? 1 : 0, 20);
         tip.Opacity = tipAlpha;
         if (hover != null)
         {

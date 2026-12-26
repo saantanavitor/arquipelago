@@ -6,7 +6,6 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using Microsoft.Win32;
 
 namespace Arquipelago;
 
@@ -113,7 +112,7 @@ static class Tray
             {
                 if (msg == 4) return;
                 Icons.Add(i = new TrayIcon { Hwnd = owner, Id = id, Exe = exe });
-                i.Pinned = pins.TryGetValue(exe, out bool b) ? b : Promoted(exe);
+                i.Pinned = !pins.TryGetValue(exe, out bool b) || b; // todos à vista, menos os que o usuário tirou
             }
             if (msg == 4) { i.Version = ver; return; }
             if ((flags & 1) != 0) i.Callback = cb;
@@ -135,23 +134,6 @@ static class Tray
         var r = all.OrderBy(q => Math.Abs((q.Left + q.Right) / 2 - c.X)).First();
         int x = part == 1 ? r.Left : r.Right, y = part == 1 ? r.Top : r.Bottom;
         return (IntPtr)((x & 0xFFFF) | (y << 16));
-    }
-
-    /// <summary>Começa com os ícones que já estavam à vista na barra do Windows.</summary>
-    static bool Promoted(string exe)
-    {
-        try
-        {
-            using var k = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings");
-            foreach (var n in k.GetSubKeyNames())
-            {
-                using var s = k.OpenSubKey(n);
-                if (s.GetValue("IsPromoted") is int v && v == 1 && s.GetValue("ExecutablePath") is string p)
-                    if (p.Equals(exe, StringComparison.OrdinalIgnoreCase) || p.StartsWith('{') && exe.EndsWith(p[(p.IndexOf('}') + 1)..], StringComparison.OrdinalIgnoreCase)) return true;
-            }
-        }
-        catch { }
-        return false;
     }
 
     public static void TogglePin(TrayIcon i)

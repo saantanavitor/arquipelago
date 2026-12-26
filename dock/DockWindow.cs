@@ -35,21 +35,52 @@ sealed class DockWindow : Window
             Native.SetWindowPos(hwnd, new IntPtr(-1), mon.Left, mon.Bottom - h + offset, mon.Width, h, 0x10);
             HwndSource.FromHwnd(hwnd).AddHook((IntPtr _, int m, IntPtr _, IntPtr _, ref bool done) => {
                 if (m == 0x21) { done = true; return 3; } // clique sem ativar a dock
-                if (m == Taskbar.Created && offset == 0) Taskbar.Reserve(hwnd, mon, Reserved(scale));
                 return IntPtr.Zero;
             });
-            if (offset == 0) Taskbar.Reserve(hwnd, mon, Reserved(scale));
         };
-        Closing += (_, _) => Taskbar.Release(hwnd);
+        Closing += (_, _) => { watch.Stop(); ClosePreview(); };
         MouseMove += (_, e) => Track(e.GetPosition(view));
-        MouseLeave += (_, _) => view.MouseAt(null);
-        MouseLeftButtonUp += (_, _) => { if (view.Hover is { } it) Click(it); };
-        MouseRightButtonUp += (_, _) => { if (view.Hover is { } it) Menu(it); };
+        MouseLeave += (_, _) => { inside = false; view.MouseAt(null); };
+        MouseLeftButtonUp += (_, _) => { if (view.Hover is { } it) { Mute(it); Click(it); } };
+        MouseRightButtonUp += (_, _) => { if (view.Hover is { } it) { Mute(it); Menu(it); } };
+        watch.Tick += (_, _) => Watch(scale);
     }
 
-    static int Reserved(double scale) => (int)((DockView.GlassH + DockView.Bottom + 5) * scale);
+    void Track(Point p) { inside = view.Hits(p); view.MouseAt(inside ? p.X : null); if (inside) watch.Start(); }
 
-    void Track(Point p) => view.MouseAt(view.Hits(p) ? p.X : null);
+    // Prévia: abre depois de um instante sobre o ícone, troca na hora entre ícones e fica aberta com o mouse nela.
+    readonly System.Windows.Threading.DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    Preview preview; DockView.Item over, muted; DateTime since; bool inside;
+
+    void Mute(DockView.Item it) { muted = it; ClosePreview(); }
+    void ClosePreview() { preview?.Close(); preview = null; view.Quiet = false; }
+
+    void Watch(double scale)
+    {
+        var it = inside ? view.Hover : null;
+        if (it != over) { over = it; since = DateTime.UtcNow; if (it != null && it != muted) muted = null; }
+        double ms = (DateTime.UtcNow - since).TotalMilliseconds;
+        bool wants = it?.App?.Windows.Count > 0 && it != muted && !Full && open?.IsOpen != true;
+        if (wants && (preview != null || ms >= 350)) OpenPreview(it.App, it.X + it.Size / 2, scale);
+        else if (preview != null && !wants)
+        {
+            if (Full || preview.App.Windows.Count == 0) ClosePreview();
+            else if (it == null && preview.UnderMouse) { since = DateTime.UtcNow; OpenPreview(preview.App, null, scale); }
+            else if (ms >= 300) ClosePreview();
+        }
+        if (it == null && preview == null) { muted = null; watch.Stop(); }
+    }
+
+    double previewX;
+    void OpenPreview(DockApp app, double? x, double scale)
+    {
+        if (preview != null && preview.App == app && preview.Shown.SequenceEqual(app.Windows)) return; // nada mudou
+        preview?.Close();
+        previewX = x ?? previewX;
+        preview = new Preview(app, Left + previewX, Top + H - DockView.Bottom - DockView.GlassH - DockView.Base * DockView.Grow - 6, Left, Width, scale, h => { ClosePreview(); Show(h); });
+        view.Quiet = true;
+        preview.Show();
+    }
 
     /// <summary>Há algo em tela cheia neste monitor.</summary>
     public bool Full { get; private set; }
@@ -61,6 +92,9 @@ sealed class DockWindow : Window
         // Vale a janela que está por cima neste monitor, mesmo que você esteja usando o outro.
         var top = apps.Order.FirstOrDefault(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor);
         bool full = Full = FullScreen(front) || FullScreen(top);
+        var g = view.GlassRect;
+        view.Covering = apps.Order.Any(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor && Native.GetWindowRect(h, out var r)
+            && r.Bottom > mon.Bottom - (DockView.Bottom + DockView.GlassH) * mon.Width / Width && r.Right > mon.Left + g.Left * mon.Width / Width && r.Left < mon.Left + g.Right * mon.Width / Width);
         // Compara com o estado real da janela: seja qual for o motivo de ela ter sumido, ela volta.
         if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8);
     }
