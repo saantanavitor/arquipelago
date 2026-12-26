@@ -12,14 +12,14 @@ namespace Arquipelago;
 /// <summary>Os apps no meio da barra: abrir, alternar, prévia das janelas e menus.</summary>
 sealed class AppRow : StackPanel
 {
-    const double Cell = 44, IconSize = 30;
+    const double Cell = 40, IconSize = 28;
 
     sealed class Item : Grid
     {
-        public DockApp App; public bool Launcher, Bin;
-        public readonly Border Glow = new() { Width = Cell - 4, Height = Cell - 6, CornerRadius = new CornerRadius(10), Background = Look.Hover, Opacity = 0 };
+        public DockApp App; public bool Launcher;
+        public readonly Border Glow = new() { Width = Cell - 3, Height = Cell - 7, CornerRadius = new CornerRadius(10), Background = Look.Hover, Opacity = 0 };
         public readonly Image Icon = new() { Width = IconSize, Height = IconSize, Margin = new Thickness(0, 0, 0, 3), RenderTransform = new TranslateTransform() };
-        public readonly StackPanel Dots = new() { Orientation = Orientation.Horizontal, Height = 3, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4) };
+        public readonly StackPanel Dots = new() { Orientation = Orientation.Horizontal, Height = 3, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) };
         public bool Active;
 
         public Item(ImageSource icon, string name)
@@ -49,7 +49,6 @@ sealed class AppRow : StackPanel
     }
 
     readonly Apps apps;
-    readonly Border line = new() { Width = 1, Height = 20, Background = Look.Line, Margin = new Thickness(6, 0, 6, 0) };
     readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(50) };
     IntPtr lastFront;
 
@@ -62,8 +61,6 @@ sealed class AppRow : StackPanel
         this.apps = apps;
         Orientation = Orientation.Horizontal; HorizontalAlignment = HorizontalAlignment.Center; VerticalAlignment = VerticalAlignment.Center;
         Children.Add(Wire(new Item(Icons.Launcher(), "Iniciar") { Launcher = true }));
-        Children.Add(line);
-        Children.Add(Wire(new Item(Icons.Load("shell:RecycleBinFolder"), "Lixeira") { Bin = true }));
         watch.Tick += (_, _) => Watch();
     }
 
@@ -103,7 +100,6 @@ sealed class AppRow : StackPanel
     void Click(Item it)
     {
         if (it.Launcher) { Native.keybd_event(0x5B, 0, 0, IntPtr.Zero); Native.keybd_event(0x5B, 0, 2, IntPtr.Zero); return; }
-        if (it.Bin) { Open("explorer.exe", "shell:RecycleBinFolder"); return; }
         var w = it.App.Windows;
         if (w.Count == 0) Launch(it);
         else if (!w.Contains(lastFront) || Native.IsIconic(lastFront)) Show(w.Contains(lastFront) ? lastFront : w[0]);
@@ -165,7 +161,6 @@ sealed class AppRow : StackPanel
         var m = new ContextMenu { Style = MenuStyle, Placement = System.Windows.Controls.Primitives.PlacementMode.Top, PlacementTarget = it, HorizontalOffset = -14, VerticalOffset = 6 };
         void Add(string text, Action a) { var i = new MenuItem { Header = text, Style = ItemStyle }; i.Click += (_, _) => a(); m.Items.Add(i); }
         void Line() => m.Items.Add(new Separator { Style = LineStyle });
-        if (it.Bin) { Add("Abrir a Lixeira", () => Click(it)); Popup(m); return; }
         if (it.Launcher)
         {
             Add("Buscar", () => BarView.Search());

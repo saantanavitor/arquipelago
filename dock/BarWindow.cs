@@ -11,18 +11,23 @@ using System.Windows.Threading;
 
 namespace Arquipelago;
 
-/// <summary>Conteúdo da barra: ícones dos programas à esquerda, apps no meio, som e relógio à direita.</summary>
+/// <summary>As ilhas: apps no meio; à direita, os ícones dos programas e, na ponta, som e relógio.</summary>
 sealed class BarView : Grid
 {
-    public const double H = 44;
+    public const double H = 50, IslandH = 40;
     public readonly AppRow Row;
     static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-BR");
     readonly TextBlock clock = Look.Label("", 13), date = Look.Label("", 13, false), volIcon = Look.Glyph("\uE995", 15), bat = Look.Label("", 12.5, false), batIcon = Look.Glyph("\uE83F", 16);
-    readonly StackPanel pinned = Look.Row(), left = Look.Row();
+    readonly StackPanel pinned = Look.Row(), others = Look.Row();
     readonly UIElement battery;
     readonly IntPtr monitor;
-    readonly ImageBrush frostBrush;
-    public ImageSource Frost { set => frostBrush.ImageSource = value; }
+    readonly Island[] islands;
+    readonly Border ground = new() { Background = Look.B(13, 13, 16), Opacity = 0, IsHitTestVisible = false };
+    bool grounded;
+    /// <summary>Com uma janela maximizada, o fundo atrás das ilhas escurece: nada de papel de parede sobrando embaixo dela.</summary>
+    public bool Grounded { set { if (grounded != value) { grounded = value; ground.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(value ? 1 : 0, TimeSpan.FromMilliseconds(180))); } } }
+    public void GroundNow() => ground.Opacity = 1;
+    public ImageSource Frost { set { foreach (var i in islands) i.Frost = value; } }
 
     public Action<Panel, FrameworkElement> OpenPanel = (_, _) => { };
     public static Action Search = () => { };
@@ -42,15 +47,15 @@ sealed class BarView : Grid
         vb.MouseRightButtonUp += (_, _) => { Sound.ToggleMute(); ShowVolume(); };
         vb.MouseWheel += (_, e) => { if (Sound.Read() is { } v) Sound.Set(v.level + (e.Delta > 0 ? 2 : -2)); ShowVolume(); };
 
-        Children.Add(new Border { Background = frostBrush = new ImageBrush(frost) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, width, H), Stretch = Stretch.Fill } });
-        Children.Add(new Border { Background = Look.B(17, 18, 26, 200), BorderBrush = Look.B(255, 255, 255, 22), BorderThickness = new Thickness(0, 1, 0, 0) });
-        var right = Look.Row(pinned, vb, cb);
-        right.HorizontalAlignment = HorizontalAlignment.Right; right.Margin = new Thickness(0, 0, 8, 0);
-        pinned.Margin = new Thickness(0, 0, 4, 0);
-        left.HorizontalAlignment = HorizontalAlignment.Left; left.Margin = new Thickness(8, 0, 0, 0);
-        Children.Add(left);
-        Children.Add(right);
-        Children.Add(Row = new AppRow(apps));
+        Island Make(UIElement c, Thickness p) => new(c, frost, new Size(width, H), this, IslandH, p) { VerticalAlignment = VerticalAlignment.Center };
+        Row = new AppRow(apps);
+        var middle = Make(Row, T(5, 0)); middle.HorizontalAlignment = HorizontalAlignment.Center;
+        var programs = Make(others, T(7, 0));
+        var end = Make(Look.Row(pinned, vb, cb), T(5, 0)); end.Margin = new Thickness(8, 0, 0, 0);
+        islands = new[] { middle, programs, end };
+        var right = Look.Row(programs, end);
+        right.HorizontalAlignment = HorizontalAlignment.Right; right.Margin = new Thickness(0, 0, 10, 0);
+        Children.Add(ground); Children.Add(middle); Children.Add(right);
         LayoutUpdated += (_, _) => Report();
         ShowClock(); ShowBattery(); ShowVolume(); ShowTray();
     }
@@ -83,20 +88,21 @@ sealed class BarView : Grid
 
     public void ShowTray()
     {
-        foreach (var (row, side) in new[] { (left, false), (pinned, true) })
+        foreach (var (row, side) in new[] { (others, false), (pinned, true) })
         {
             var on = Tray.Icons.Where(i => i.Right == side && i.Pinned && !i.Hidden && i.Image != null).ToList();
             while (row.Children.Count > on.Count) row.Children.RemoveAt(row.Children.Count - 1);
             while (row.Children.Count < on.Count) row.Children.Add(TrayButton.New());
             for (int i = 0; i < on.Count; i++) TrayButton.Fill((Border)row.Children[i], on[i]);
         }
+        islands[1].Visibility = others.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     void Report()
     {
         if (PresentationSource.FromVisual(this) == null) return;
         var seen = new HashSet<string>();
-        foreach (Border b in left.Children.Cast<Border>().Concat(pinned.Children.Cast<Border>()))
+        foreach (Border b in others.Children.Cast<Border>().Concat(pinned.Children.Cast<Border>()))
             if (b.Tag is TrayIcon i && b.ActualWidth > 0)
             {
                 Point p = b.PointToScreen(default), q = b.PointToScreen(new Point(b.ActualWidth, b.ActualHeight));
@@ -306,6 +312,7 @@ sealed class BarWindow : Window
         // Vale a janela que está por cima neste monitor, mesmo que você esteja usando o outro.
         var top = order.FirstOrDefault(h => !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor);
         bool full = View.Row.Full = FullScreen(front) || FullScreen(top);
+        View.Grounded = order.Any(h => Native.IsZoomed(h) && !Native.IsIconic(h) && Native.MonitorFromWindow(h, 2) == monitor);
         // Compara com o estado real da janela: seja qual for o motivo de ela ter sumido, ela volta.
         if (hwnd != IntPtr.Zero && Native.IsWindowVisible(hwnd) == full) Native.ShowWindowAsync(hwnd, full ? 0 : 8);
         Watch();

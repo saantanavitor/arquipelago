@@ -119,10 +119,12 @@ static class Program
         var r = mon.i.Monitor;
         var wall = Glass.Wallpaper(r);
         Media.Start(); Thread.Sleep(1500);
+        bool ground = icons.Contains("escuro"); icons = icons.Where(i => i != "escuro").ToArray();
         foreach (var i in icons) Tray.Icons.Add(new TrayIcon { Hwnd = (uint)Tray.Icons.Count, Exe = i, Right = i[0] == '>', Pinned = true, Image = BitmapFrame.Create(new Uri(Path.GetFullPath(i.TrimStart('>'))), BitmapCreateOptions.None, BitmapCacheOption.OnLoad) });
         var apps = new Apps(true);
         var view = new BarView(r.Width, Glass.Frost(wall, (int)BarView.H), mon.h, apps);
         view.Row.Update(apps.Refresh(), Native.GetForegroundWindow());
+        if (ground) view.GroundNow();
         var bar = Draw(view, r.Width, BarView.H);
         var cards = new (Panel p, double x)[] { (new Panel("a", new Calendar(), 292), r.Width - 690), (new Panel("b", new ControlPanel(), 320), r.Width - 356) };
         var v = new DrawingVisual();
