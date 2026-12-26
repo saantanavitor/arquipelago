@@ -1,8 +1,8 @@
 # Arquipélago
 
-Uma cara nova para o Windows 11: ilhas translúcidas no topo da tela e uma busca que abre com **a tecla Windows**.
+Uma cara nova para o Windows 11: uma faixa fina no topo, uma dock embaixo e uma busca que abre com **a tecla Windows**.
 
-Não substitui nenhuma parte do Windows. A barra original continua lá, só se esconde sozinha: encoste o mouse embaixo para vê-la.
+É um programa só, escrito do zero em C#. Não injeta nada no Windows nem em outros programas: a barra original só fica escondida enquanto ele está aberto, e volta quando ele fecha.
 
 ## Instalar
 
@@ -12,41 +12,57 @@ cd arquipelago
 instalar.cmd
 ```
 
-Sem Git: **Code → Download ZIP**, extraia e abra `instalar.cmd`. São dois pedidos de administrador: um instala o [YASB](https://github.com/amnweb/yasb) pelo winget, o outro troca a tecla. **Reinicie no fim** para a tecla valer.
+Sem Git: **Code → Download ZIP**, extraia e abra `instalar.cmd`.
 
-Para atualizar, `git pull` e `instalar.cmd` de novo. `desinstalar.cmd` desfaz tudo.
+O instalador monta o programa no seu PC. Se faltar o .NET SDK da Microsoft, ele instala pelo winget. São até dois pedidos de administrador: um para o .NET, outro para a tecla. **Reinicie no fim** para a tecla valer.
+
+O programa fica em `%USERPROFILE%\.config\arquipelago`, abre com o Windows e não depende mais da pasta baixada. Para atualizar, `git pull` e `instalar.cmd` de novo. `desinstalar.cmd` desfaz tudo.
 
 ## A tecla Windows
 
-A troca usa o *Scancode Map*, um recurso do próprio Windows. Nenhum programa fica aberto por causa dela.
+A troca usa o *Scancode Map*, um recurso do próprio Windows.
 
 | Tecla | Passa a ser |
 |---|---|
 | Windows (esquerda) | busca |
 | Menu (ao lado do Ctrl direito) | tecla Windows: Menu + E, Menu + V, Menu + L... |
 
-Se o teclado não tem a tecla Menu, os atalhos com Windows deixam de existir. Para manter a tecla como era, use `instalar.cmd sem-tecla`: a busca abre pela lupa. Para desfazer só a troca, `windows\tecla-windows.cmd normal` e reinicie.
+**Muitos notebooks não têm a tecla Menu.** Neles, os atalhos com Windows deixariam de existir. Para manter a tecla como era, use `instalar.cmd sem-tecla`: a busca abre com **Alt + Espaço**. Para desfazer só a troca, `windows\tecla-windows.cmd normal` e reinicie.
 
 ## Usar
 
+**Faixa de cima**
+
 | | |
 |---|---|
-| clique no relógio | calendário com feriados |
-| clique em CPU ou memória | gráfico |
-| clique no volume | saída de som e volume por app |
-| botão direito no volume | mudo |
-| setinha da bandeja | programas em segundo plano |
-| Alt + clique num ícone da bandeja | fixa o ícone na barra, ou solta |
+| clique na data | calendário com feriados nacionais |
+| clique no som | música, volume, saída de som e energia |
+| rodinha / botão direito no som | volume / mudo |
+| Alt + clique num ícone | leva o ícone para o painel do som, ou traz de volta |
 
-Na busca: `=` conta, `/` arquivo, `@` configuração do Windows, `>` comando do sistema, `?` pesquisa no Google.
+**Dock**
 
-## Mudar
+| | |
+|---|---|
+| clique | abre, mostra ou minimiza |
+| parar o mouse no ícone | prévia das janelas abertas |
+| botão direito num app | manter na dock, nova janela, fechar |
+| botão direito no botão roxo | buscar, mostrar a barra do Windows, abrir com o Windows, fechar |
 
-- Cores e transparência: primeiras linhas de `yasb/styles.css`
-- Blocos e ordem: `widgets` em `yasb/config.yaml`
+A dock fica por cima dos navegadores. Nos outros programas ela se recolhe: encoste o mouse na borda de baixo para chamá-la. Em tela cheia, tudo some.
+
+**Busca:** apps, arquivos, configurações, contas e comandos como desligar. Só a opção "Pesquisar no Google" usa a internet, e só se você escolher.
 
 A bateria só aparece em notebook.
 
+## Se algo travar
+
+```
+%USERPROFILE%\.config\arquipelago\app\Arquipelago.exe --fechar
+```
+
+Fecha o programa e devolve a barra do Windows.
+
 ## Licença
 
-MIT. Os estilos partem dos padrões do YASB (MIT, © 2024 AmN).
+MIT

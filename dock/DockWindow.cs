@@ -198,6 +198,7 @@ sealed class DockWindow : Window
         if (it.Bin) { Add("Abrir a Lixeira", () => Click(it)); Popup(m); return; }
         if (it.Launcher)
         {
+            Add("Buscar", () => BarView.Search());
             Add("Abrir o menu Iniciar", () => Click(it));
             Add("Gerenciador de Tarefas", () => Open("taskmgr.exe"));
             Add("Configurações do Windows", () => Open("ms-settings:"));

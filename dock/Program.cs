@@ -107,6 +107,9 @@ static class Program
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         t.Tick += (_, _) => { if (Native.RegisterHotKey(src.Handle, 1, 0x4000, 0x87)) t.Stop(); };
         if (!Native.RegisterHotKey(src.Handle, 1, 0x4000, 0x87)) t.Start();
+        // Sem a troca da tecla Windows, a busca abre com Alt + Espaço.
+        using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Keyboard Layout"))
+            if (!(k?.GetValue("Scancode Map") is byte[] map && Convert.ToHexString(map).Contains("76005BE0"))) Native.RegisterHotKey(src.Handle, 2, 0x4001, 0x20);
         app.Exit += (_, _) => src.Dispose();
     }
 

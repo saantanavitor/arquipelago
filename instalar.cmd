@@ -1,32 +1,43 @@
 @echo off
+rem Uso: instalar.cmd [sem-tecla]
 setlocal
 set "ORIGEM=%~dp0"
-set "CFG=%USERPROFILE%\.config\yasb"
 set "APP=%USERPROFILE%\.config\arquipelago"
-set "YASBC=%ProgramFiles%\YASB\yasbc.exe"
+set "EXE=%APP%\app\Arquipelago.exe"
+set "NOVO=%TEMP%\arquipelago-novo"
+set "RUN=HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
+set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
+set "DOTNET_NOLOGO=1"
 
-echo [1/4] Instalando o YASB (aceite o pedido de administrador)...
-if not exist "%YASBC%" winget install --id AmN.yasb -e --source winget --silent --accept-source-agreements --accept-package-agreements
-if not exist "%YASBC%" goto falhou
+echo [1/4] Procurando o .NET da Microsoft...
+call :sdk
+if not defined DOTNET winget install --id Microsoft.DotNet.SDK.8 -e --source winget --silent --accept-source-agreements --accept-package-agreements
+if not defined DOTNET call :sdk
+if not defined DOTNET echo Nao achei o .NET SDK 8 ou mais novo.& goto falhou
 
-echo [2/4] Copiando a configuracao...
-if not exist "%APP%" mkdir "%APP%"
-rem Guarda a configuracao que ja existia, so na primeira vez.
-if exist "%CFG%\config.yaml" if not exist "%APP%\instalado.txt" xcopy "%CFG%" "%APP%\yasb-anterior\" /e /i /q /y >nul
-if not exist "%CFG%" mkdir "%CFG%"
-copy /y "%ORIGEM%yasb\config.yaml" "%CFG%\" >nul || goto falhou
-copy /y "%ORIGEM%yasb\styles.css" "%CFG%\" >nul || goto falhou
-echo ok> "%APP%\instalado.txt"
+echo [2/4] Montando o programa...
+if exist "%NOVO%" rmdir /s /q "%NOVO%"
+"%DOTNET%" publish "%ORIGEM%dock\Dock.csproj" -c Release -o "%NOVO%" -v q || goto falhou
+if not exist "%NOVO%\Arquipelago.exe" goto falhou
 
-echo [3/4] Abrindo a barra...
-"%YASBC%" enable-autostart >nul
+echo [3/4] Ligando a barra e a dock...
+rem So fecha a versao antiga depois que a nova ficou pronta.
+"%NOVO%\Arquipelago.exe" --fechar
+call "%ORIGEM%windows\yasb-antigo.cmd"
+if not exist "%EXE%" reg add "%RUN%" /v Arquipelago /t REG_EXPAND_SZ /d "\"%%USERPROFILE%%\.config\arquipelago\app\Arquipelago.exe\"" /f >nul
+xcopy "%NOVO%" "%APP%\app\" /e /i /q /y >nul || goto falhou
+rmdir /s /q "%NOVO%"
 call "%ORIGEM%windows\barra-do-windows.cmd" esconder
-"%YASBC%" stop >nul 2>&1
-"%YASBC%" start >nul
+start "" "%EXE%"
 
 echo [4/4] Tecla Windows (aceite o pedido de administrador)...
-if /i "%~1"=="sem-tecla" (echo Pulei: a busca abre pela lupa.) else call "%ORIGEM%windows\tecla-windows.cmd" busca
+if /i "%~1"=="sem-tecla" (echo Pulei: a busca abre com Alt + Espaco.) else call "%ORIGEM%windows\tecla-windows.cmd" busca
 echo Pronto.
+exit /b 0
+
+:sdk
+set "DOTNET="
+for %%d in ("%ProgramFiles%\dotnet\dotnet.exe") do if exist "%%~d" for /f "delims=." %%v in ('"%%~d" --list-sdks') do if %%v GEQ 8 set "DOTNET=%%~d"
 exit /b 0
 
 :falhou
