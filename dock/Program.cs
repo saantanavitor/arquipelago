@@ -218,7 +218,7 @@ static class Program
             Clips.Add("https://github.com/saantanavitor/arquipelago"); Clips.Add("Texto que você copiou"); Shelf.Add(new[] { Environment.ProcessPath });
         }
         var v = new SideView(r.Width, r.Height, Glass.Frost(wall, r.Height), m.h, modes);
-        v.ShowApps(apps.Refresh()); v.ShowSound(Sound.Read(), Sound.Apps(), Sound.Outputs()); v.ShowClock(true); v.ShowMedia();
+        v.ShowApps(apps.Refresh()); v.ShowSound(Sound.Read(), Sound.Apps(), Sound.Outputs()); v.ShowClock(true); v.ShowMedia(); v.Drives.Show(Disks.Read());
         var img = Draw(v, SideView.Wide, r.Height);
         var d = new DrawingVisual(); using (var c = d.RenderOpen()) { c.DrawImage(wall, new Rect(0, 0, r.Width, r.Height)); c.DrawImage(img, new Rect(0, 0, img.PixelWidth, img.PixelHeight)); }
         var o = new RenderTargetBitmap(r.Width, r.Height, 96, 96, PixelFormats.Pbgra32); o.Render(d);
@@ -309,6 +309,8 @@ static class Program
         // Painel de verdade na área oculta.
         var pm = new Modes(); var sw = new SideWindow(scr.h, sr, 1, pm, 1); sw.Show(); Pump(300); var sh = new System.Windows.Interop.WindowInteropHelper(sw).Handle;
         int Width_() { Native.GetWindowRect(sh, out var x); return x.Width; } int open = Width_();
+        const long GB = 1L << 30; sw.View.Drives.Show(new() { new("C", "", 584 * GB, 953 * GB), new("D", "Jogos", 40 * GB, 931 * GB), new("E", "", 1900 * GB, 3726 * GB) }); Pump(100);
+        Is("discos: um por linha, sem encostar na data nem nos botões", (sw.View.Drives.Children.Count, Disks.Size(584 * GB), Disks.Size(1900 * GB), sw.View.Drives.ActualHeight <= 62, sw.View.Drives.ActualWidth <= 176 && sw.View.DriveGap >= 0), (3, "584 GB", "1,9 TB", true, true)); o.Add($"discos ocupam {sw.View.Drives.ActualWidth:0} x {sw.View.Drives.ActualHeight:0}");
         Is("Livre não mostra jogos", sw.View.ListShown, null); pm.See(ga, @"X:\Games\A\a.exe", DateTime.UtcNow); Pump(100); Is("com jogo aberto, mostra os outros", sw.View.ListShown, "Outros jogos");
         Sound.App Ap(string p, string n) => new(p, n, 50, false);
         sw.View.ShowSound((40, false), new() { Ap("", "Sons do Windows"), Ap(@"C:\b\brave.exe", "Brave"), Ap(@"C:\d\Discord.exe", "Discord"), Ap(@"X:\Games\A\bin\a.exe", "a"), Ap(@"C:\z\z.exe", "Z") }, new());

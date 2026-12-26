@@ -56,6 +56,9 @@ sealed class SideView : Grid
     readonly System.Windows.Controls.Primitives.UniformGrid games = new() { Columns = 6 }, opened = new() { Columns = 6 }; readonly TextBlock listHead = Look.Label("", 14, true, Look.Dim);
     readonly Dictionary<string, Knob> rows = new(StringComparer.OrdinalIgnoreCase);
     readonly Grid full, slim;
+    public readonly Disks Drives = new(); readonly StackPanel topKeys;
+    /// <summary>Folga entre os botões de cima e os discos.</summary>
+    public double DriveGap => Drives.TranslatePoint(default, this).Y - topKeys.TranslatePoint(new Point(0, topKeys.ActualHeight - 8), this).Y;
     public Action<Panel, FrameworkElement> OpenPanel = (_, _) => { };
     public Action Fold = () => { };
     public ImageSource Frost { set => frost.ImageSource = value; }
@@ -91,7 +94,7 @@ sealed class SideView : Grid
         time = Look.Button(new StackPanel { Children = { clock, Look.Row(date, battery) } }, () => OpenPanel(new Panel("relogio" + monitor, new Calendar(), 292), time), new Thickness(8, 0, 12, 6), 14); time.HorizontalAlignment = HorizontalAlignment.Left; time.Margin = new Thickness(-4, 6, 0, 0); battery.Margin = new Thickness(12, 0, 0, 0);
         Border Key(string g, string tip, Action go, double size = 17) { var b = Look.Button(Look.Glyph(g, size), go, new Thickness(10), 11); b.ToolTip = tip; return b; }
         more = Key("\uE712", "Som, ferramentas e energia", () => OpenPanel(new Panel("controles" + monitor, new ControlPanel(), 320), more));
-        var keys = Look.Row(Key("\uE721", "Buscar", () => BarView.Search()), more, Key("\uE76B", "Recolher o painel", () => Fold(), 21)); keys.HorizontalAlignment = HorizontalAlignment.Right; keys.VerticalAlignment = VerticalAlignment.Top; keys.Margin = new Thickness(0, 14, 0, 0);
+        var keys = Look.Row(Key("\uE721", "Buscar", () => BarView.Search()), more, Key("\uE76B", "Recolher o painel", () => Fold(), 21)); keys.HorizontalAlignment = HorizontalAlignment.Right; keys.VerticalAlignment = VerticalAlignment.Top; keys.Margin = new Thickness(0, 5, 0, 0);
 
         cover = new Border { Width = 64, Height = 64, CornerRadius = new CornerRadius(12) }; RenderOptions.SetBitmapScalingMode(cover, BitmapScalingMode.HighQuality);
         musicCard = Card(Line(cover, Two(title, artist), Look.Row(Key("\uE892", "Anterior", () => Media.Do(Media.Previous)), Look.Button(play, () => Media.Do(Media.Toggle), new Thickness(9), 11), Key("\uE893", "Próxima", () => Media.Do(Media.Next)))));
@@ -111,10 +114,14 @@ sealed class SideView : Grid
         projectCard = Card(new StackPanel { Children = { new ScrollViewer { Content = projects, MaxHeight = 308, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Margin = new Thickness(-7, 0, -7, 0) }, add } }, "Projetos");
         clips.Margin = new Thickness(-7, 0, -7, -4); clipCard = Card(clips, "Últimos copiados");
 
-        var top = new StackPanel { Children = { new Border { CornerRadius = new CornerRadius(16), Background = Look.B(255, 255, 255, 18), Padding = new Thickness(5), Child = tabs }, new Grid { Children = { time, keys } }, Card(new StackPanel { Children = { outName, phones } }), projectCard, volumeCard, clipCard, musicCard, shelfRow, listCard, openCard } };
+        // Discos no espaço livre ao lado da data. Com bateria, a linha da data é mais comprida: eles descem para uma linha própria.
+        bool below = Stats.Battery() != null; Drives.HorizontalAlignment = below ? HorizontalAlignment.Left : HorizontalAlignment.Right; Drives.VerticalAlignment = VerticalAlignment.Bottom; Drives.Margin = below ? new Thickness(-1, 0, 0, 0) : new Thickness(0, 0, -5, 5);
+        topKeys = keys; var head = new Grid { Children = { time, keys } }; if (!below) head.Children.Insert(1, Drives);
+        var top = new StackPanel { Children = { new Border { CornerRadius = new CornerRadius(16), Background = Look.B(255, 255, 255, 18), Padding = new Thickness(5), Child = tabs }, head, Card(new StackPanel { Children = { outName, phones } }), projectCard, volumeCard, clipCard, musicCard, shelfRow, listCard, openCard } };
         var body = new DockPanel(); DockPanel.SetDock(trayCard, Dock.Bottom); body.Children.Add(trayCard);
         scroll = new ScrollViewer { Content = top, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false }; body.Children.Add(scroll);
 
+        if (below) top.Children.Insert(2, Drives);
         full = Glassy(body, 26, new Thickness(18)); full.Margin = new Thickness(10, 10, 10, 10); full.Width = Wide - 20;
         // A tira inteira é clicável, de cima a baixo.
         var back = Look.Button(Look.Glyph("\uE76C", 22), () => Fold(), new Thickness(0), 13); back.ToolTip = "Abrir o painel";
@@ -374,10 +381,15 @@ sealed class SideWindow : Docked
     protected override void Leave() { modes.Changed -= Turn; Media.Changed -= Song; Projects.Changed -= View.ShowProjects; Games.Changed -= View.ShowMode; }
 
     public override void Repaint() => View.Frost = Frosted();
-    bool busy;
+    bool busy, reading; DateTime disks;
     public override void Pulse(bool slow)
     {
         View.ShowClock(slow); View.ShowClips();
+        if (!reading && !folded && DateTime.UtcNow - disks > TimeSpan.FromMinutes(1))
+        {
+            reading = true; disks = DateTime.UtcNow;
+            Task.Run(Disks.Read).ContinueWith(t => Dispatcher.BeginInvoke(() => { reading = false; if (t.IsCompletedSuccessfully) View.Drives.Show(t.Result); }));
+        }
         if (busy || !slow || folded || !Native.IsWindowVisible(hwnd)) return; // recolhido ou escondido por um jogo: nada a mostrar
         busy = true; // a lista de programas com som pode demorar: fora da tela, para nada engasgar
         Task.Run(() => (Sound.Read(), Sound.Apps(), Sound.Outputs())).ContinueWith(t => Dispatcher.BeginInvoke(() => { busy = false; if (t.IsCompletedSuccessfully) View.ShowSound(t.Result.Item1, t.Result.Item2, t.Result.Item3); }));
