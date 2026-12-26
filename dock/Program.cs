@@ -9,6 +9,8 @@ namespace Arquipelago;
 
 static class Program
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int MapVirtualKeyEx(int code, int type, IntPtr layout);
     [STAThread]
     static void Main(string[] args)
     {
@@ -359,6 +361,8 @@ static class Program
         // Teclado: só o ABNT2 passa.
         Dictionary<string, string> Kb(params string[] v) => v.Select(x => x.Split('=')).ToDictionary(x => x[0], x => x[1]);
         var sub = Kb("d0010416=00010416", "d0020416=00020409");
+        // O GW2 carrega o teclado americano para traduzir as teclas; a trava do ABNT2 não pode tirá-lo.
+        var us = LoadKeyboardLayout("00000409", 0x80); for (int i = 0; i < 3; i++) Layouts.Guard(); Is("teclado que um jogo carregou continua valendo", MapVirtualKeyEx(0x11, 1, us), 0x57);
         Is("teclado: os três de antes, só ABNT2, só internacional, vazio", (Layouts.Only(Kb("1=d0010416", "2=00000416", "3=d0020416"), sub), Layouts.Only(Kb("1=d0010416"), sub), Layouts.Only(Kb("1=d0020416"), sub), Layouts.Only(Kb(), sub)), (false, true, false, false));
         sw.View.Fold(); Pump(200); Is("recolher deixa só a alça", (open, Width_()), ((int)SideView.Wide, (int)SideView.Slim)); sw.View.Fold(); Pump(200); Is("e abre de novo", Width_(), (int)SideView.Wide);
         var pf = Win(true); for (int i = 0; i < 6; i++) { sw.Update(live.Refresh(), IntPtr.Zero, live.Order); Pump(100); } Is("painel some em tela cheia", Native.IsWindowVisible(sh), false);
