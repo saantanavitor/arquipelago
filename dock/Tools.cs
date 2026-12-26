@@ -31,7 +31,7 @@ static class Tools
     {
         (Ctrl | Alt, 0x56, () => Center(new ClipsPanel())),
         (Ctrl | Alt, 0x54, Grab.Start),
-        (Ctrl | Alt, 0x20, () => { if (Panel.IsOpen("espiar")) Panel.ShutAll(); else if (Peek.Selected() is { } p) Center(new PeekPanel(p)); else Toast.Say("Selecione um arquivo no Explorador antes", "\uE890"); }),
+        (Ctrl | Alt, 0x50, () => { if (Panel.IsOpen("espiar")) Panel.ShutAll(); else if (Peek.Selected() is { } p) Center(new PeekPanel(p)); else Toast.Say("Selecione um arquivo no Explorador antes", "\uE890"); }),
         (Ctrl | Alt, 0x25, () => Snap.Cycle(Snap.Now, "esquerda")),
         (Ctrl | Alt, 0x27, () => Snap.Cycle(Snap.Now, "direita")),
         (Ctrl | Alt, 0x0D, () => Snap.Max(Snap.Now)),
