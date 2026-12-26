@@ -95,7 +95,9 @@ sealed class SideView : Grid
 
         outName.Margin = new Thickness(0, 0, 0, 3); outName.TextTrimming = TextTrimming.CharacterEllipsis;
         shelfRow = Look.Button(Line(Look.Glyph("\uE8B7", 19, Look.Accent), shelf, Look.Label("abrir", 14, false, Look.Dim)), () => OpenPanel(new ShelfPanel(), shelfRow), new Thickness(7, 9, 7, 9), 18); shelfRow.Margin = new Thickness(0, 10, 0, 0);
-        listCard = Card(new StackPanel { Children = { listHead, new ScrollViewer { Content = games, MaxHeight = 170, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden } } });
+        Border plus = null; var plusText = Look.Label("adicionar", 13.5, false, Look.Dim); plusText.Margin = new Thickness(5, 0, 0, 0);
+        plus = Look.Button(Look.Row(Look.Glyph("\uE710", 11, Look.Dim), plusText), () => OpenPanel(new GamePanel(), plus), new Thickness(7, 2, 7, 3), 8); plus.HorizontalAlignment = HorizontalAlignment.Right; plus.Margin = new Thickness(0, -3, -7, 2); plus.ToolTip = "Pôr um jogo na lista";
+        listCard = Card(new StackPanel { Children = { new Grid { Children = { listHead, plus } }, new ScrollViewer { Content = games, MaxHeight = 170, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden } } });
 
         trayCard = Card(tray); volumeCard = Card(volumes, "Volumes");
 
@@ -140,11 +142,17 @@ sealed class SideView : Grid
     void Games_()
     {
         games.Children.Clear();
-        foreach (var g in Games.Recent.Where(g => g.Folder != modes.Playing?.Folder).Take(24))
+        foreach (var g in Games.Recent.Where(g => g.Id != modes.Playing?.Id).Take(24))
         {
             var i = new Image { Source = Icons.Load(g.IconFrom) ?? Icons.Launcher(), Width = 46, Height = 46 }; RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality);
-            var b = Look.Button(i, () => { Memory.Play(g.Folder); BarView.Run(g.Launch); }, new Thickness(5), 13); b.ToolTip = g.Name; b.HorizontalAlignment = HorizontalAlignment.Center; games.Children.Add(b);
+            var b = Look.Button(i, () => { Memory.Play(g.Id); BarView.Run(g.Launch); }, new Thickness(5), 13); b.ToolTip = g.Name + "\nBotão direito para tirar da lista"; b.MouseRightButtonUp += (_, _) => OpenPanel(new Panel("jogo" + g.Id, GameMenu(g), 260), b); b.HorizontalAlignment = HorizontalAlignment.Center; games.Children.Add(b);
         }
+    }
+
+    static UIElement GameMenu(Game g)
+    {
+        var name = Look.Label(g.Name, 14); name.TextTrimming = TextTrimming.CharacterEllipsis; name.Margin = new Thickness(10, 2, 10, 6); var l = Look.Label("Tirar da lista", 13.5, true, Look.Warn); l.Margin = new Thickness(12, 0, 0, 0);
+        return new StackPanel { Children = { name, Look.Button(Look.Row(Look.Glyph("\uE738", 14, Look.Warn), l), () => { Panel.ShutAll(); Games.Remove(g); }, new Thickness(10, 9, 10, 9)) } };
     }
 
     public void ShowMode()
@@ -154,7 +162,7 @@ sealed class SideView : Grid
         projectCard.Visibility = work ? Visibility.Visible : Visibility.Collapsed; volumeCard.Visibility = work ? Visibility.Collapsed : Visibility.Visible;
         ShowProjects(); clipSeen = null; ShowClips();
         Games_(); listHead.Text = modes.Playing == null ? "Seus jogos" : "Outros jogos";
-        listCard.Visibility = play && games.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        listCard.Visibility = play ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public int ProjectsShown => projects.Children.Count;
@@ -302,13 +310,13 @@ sealed class SideWindow : Docked
             p.Open(x + p.Width / 2, Top + at.Y - 12, x, mon.Right / scale);
         };
         Fit();
-        modes.Changed += Turn; Media.Changed += Song; Projects.Changed += View.ShowProjects;
+        modes.Changed += Turn; Media.Changed += Song; Projects.Changed += View.ShowProjects; Games.Changed += View.ShowMode;
     }
     void Fit() { var s = Spot; Left = s.Left / scale; Top = s.Top / scale; Width = s.Width / scale; Height = s.Height / scale; }
     BitmapSource Frosted() => Glass.Frost(Glass.Wallpaper(mon), mon.Height);
     void Turn() => View.ShowMode();
     void Song() => Dispatcher.BeginInvoke(View.ShowMedia);
-    protected override void Leave() { modes.Changed -= Turn; Media.Changed -= Song; Projects.Changed -= View.ShowProjects; }
+    protected override void Leave() { modes.Changed -= Turn; Media.Changed -= Song; Projects.Changed -= View.ShowProjects; Games.Changed -= View.ShowMode; }
 
     public override void Repaint() => View.Frost = Frosted();
     bool busy;

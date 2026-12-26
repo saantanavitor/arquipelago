@@ -201,6 +201,7 @@ static class Program
         var d = new DrawingVisual(); using (var c = d.RenderOpen()) { c.DrawImage(wall, new Rect(0, 0, r.Width, r.Height)); c.DrawImage(img, new Rect(0, 0, img.PixelWidth, img.PixelHeight)); }
         var o = new RenderTargetBitmap(r.Width, r.Height, 96, 96, PixelFormats.Pbgra32); o.Render(d);
         var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(o)); using (var f = File.Create(file)) enc.Save(f);
+        if (args.Contains("jogo")) { var gp = new GamePanel(); gp.Type("xiv"); var gi = Draw(gp.Detach(), gp.Width, double.PositiveInfinity); var ge = new PngBitmapEncoder(); ge.Frames.Add(BitmapFrame.Create(gi)); using var gf = File.Create(Path.ChangeExtension(file, ".adicionar.png")); ge.Save(gf); }
         Console.WriteLine($"pede {v.Needs:0} de {r.Height}"); Console.Out.Flush();
         System.Diagnostics.Process.GetCurrentProcess().Kill();
     }
@@ -320,7 +321,22 @@ static class Program
         // Copiados nas três abas, com tudo cheio.
         void Full(Mode m, string name) { pm.Choose(m); sw.View.ShowSound((50, false), new() { new Sound.App(@"C:\a\um.exe", "um", 50, false), new Sound.App(@"C:\a\dois.exe", "dois", 50, false), new Sound.App(@"C:\a\tres.exe", "tres", 50, false) }, new()); Pump(200); Is($"{name}: copiados à vista e tudo cabe em 1080 (pede {sw.View.Needs:0})", (sw.View.ClipsShown, sw.View.Needs <= 1080), (4, true)); }
         Full(Mode.Jogo, "Jogo com jogo aberto"); pm.See(null, null, DateTime.UtcNow.AddHours(5)); pm.See(null, null, DateTime.UtcNow.AddHours(6)); Full(Mode.Jogo, "Jogo sem jogo aberto"); Full(Mode.Livre, "Livre");
-        Clips.Add("copiado agora"); sw.View.ShowClips(); Is("copiou no Livre: aparece na hora", sw.View.FirstClip, "copiado agora"); Shelf.Clear(); try { Directory.Delete(tmp, true); } catch { }
+        Clips.Add("copiado agora"); sw.View.ShowClips(); Is("copiou no Livre: aparece na hora", sw.View.FirstClip, "copiado agora"); Shelf.Clear();
+        // Lista de jogos: tirar, trazer de volta e pôr os que não são reconhecidos.
+        pm.Choose(Mode.Jogo); int had = sw.View.GamesShown; var off = Games.All.FirstOrDefault();
+        if (off != null)
+        {
+            Games.Remove(off); Is("tirar um jogo da lista", (sw.View.GamesShown, Games.Hidden.Count()), (had - 1, 1)); Is("tirado, mas ainda liga o modo Jogo", Games.Of(Path.Combine(off.Folder, "bin", "x.exe"))?.Folder, off.Folder);
+            var gp = new GamePanel(); gp.Open(960, 40, 0, 1920); Pump(150); Is("a janela de adicionar oferece trazer de volta", gp.Shown, 1); gp.Type("zzqq nada"); Is("nome que não existe não acha nada", gp.Shown, 0); gp.Shut();
+            Games.Load(live.Index); Is("continua tirado depois de reler os jogos", Games.Recent.Any(g => g.Folder == off.Folder), false); Games.Restore(off); Is("trazer de volta", (sw.View.GamesShown, Games.Hidden.Count()), (had, 0));
+        }
+        string own = Path.Combine(A_("Emulador"), "emu.exe"), own2 = Path.Combine(A_("Emulador"), "XLauncher.exe"); File.Copy(Path.Combine(Environment.SystemDirectory, "charmap.exe"), own); File.Copy(own, own2);
+        Games.AddFile(own); Games.AddFile(own); Games.AddFile(own2); Is("põe dois da mesma pasta, sem repetir", sw.View.GamesShown, had + 2);
+        Is("o meu liga o modo Jogo; um iniciador não", (Games.Of(own)?.Name, Games.Of(own2)?.Name), ("emu", (string)null));
+        string cut = Path.Combine(tmp, "Meu atalho.lnk"); dynamic wsh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); var ln = wsh.CreateShortcut(cut); ln.TargetPath = own; ln.Save(); Games.AddFile(cut); Is("aceita atalho", (Games.Recent.First(g => g.Name == "Meu atalho").Exe?.ToLowerInvariant(), sw.View.GamesShown), (own.ToLowerInvariant(), had + 3));
+        foreach (var g in Games.Recent.Where(g => g.Mine).ToList()) Games.Remove(g); Is("tira os meus", sw.View.GamesShown, had);
+        if (live.Index.FirstOrDefault(e => e.Name == "XIVLauncher") is { } xl) { Games.Add(xl); Is("acha o XIVLauncher entre os programas, com ícone", Icons.Load(Games.Recent.First(g => g.Name == "XIVLauncher").IconFrom) != null, true); Games.Remove(Games.Recent.First(g => g.Mine)); }
+        try { Directory.Delete(tmp, true); } catch { }
         // A dock do monitor principal só tem os apps.
         var dk = new BarView(1000, Glass.Frost(Glass.Wallpaper(sr), 50), scr.h, live, true); Is("dock sem relógio nem bandeja", dk.Children.Count, 2);
         // Teclado: só o ABNT2 passa.

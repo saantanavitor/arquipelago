@@ -5,7 +5,13 @@ using Microsoft.Win32;
 
 namespace Arquipelago;
 
-sealed record Game(string Name, string Folder, string Launch, string IconFrom, long Last);
+sealed record Game(string Name, string Folder, string Launch, string IconFrom, long Last)
+{
+    /// <summary>Posto na lista por você. Folder é a pasta do programa, que pode ter mais de um jogo; por isso quem identifica é o Launch.</summary>
+    public bool Mine { get; init; }
+    public string Exe { get; init; }
+    public string Id => Mine ? Launch : Folder;
+}
 
 /// <summary>Jogos instalados e o jogo aberto. Só lê arquivos do PC e o caminho do programa dono da janela; nunca toca no jogo.</summary>
 static class Games
@@ -31,6 +37,8 @@ static class Games
 
     public static Game Of(string exe)
     {
+        // Um iniciador posto na lista abre o jogo, mas não é o jogo.
+        if (!string.IsNullOrEmpty(exe) && !Path.GetFileNameWithoutExtension(exe).Contains("launcher", StringComparison.OrdinalIgnoreCase) && Mine.FirstOrDefault(g => exe.Equals(g.Exe, StringComparison.OrdinalIgnoreCase)) is { } own) return own;
         if (FolderOf(exe) is not { } dir) return null;
         if (All.FirstOrDefault(g => g.Folder.Equals(dir, StringComparison.OrdinalIgnoreCase)) is { } known) return known;
         return new Game(Path.GetFileName(dir), dir, exe, exe, 0);
@@ -40,7 +48,7 @@ static class Games
 
     public static void Load(IReadOnlyList<Entry> index)
     {
-        var o = new List<Game>();
+        Index = index; var o = new List<Game>();
         try
         {
             using var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
@@ -71,7 +79,33 @@ static class Games
         All = o;
     }
 
-    public static IEnumerable<Game> Recent => All.OrderByDescending(g => Math.Max(g.Last, Memory.Played(g.Folder)));
+    /// <summary>O que aparece no painel: os reconhecidos menos os tirados, mais os seus.</summary>
+    public static IEnumerable<Game> Recent => All.Where(g => !Memory.Gone.Contains(g.Folder)).Concat(Mine).OrderByDescending(g => Math.Max(g.Last, Memory.Played(g.Id)));
+    public static IEnumerable<Game> Hidden => All.Where(g => Memory.Gone.Contains(g.Folder)).OrderBy(g => g.Name);
+    static IEnumerable<Game> Mine => Memory.Own.Select(o => new Game(o.Name, Path.GetDirectoryName(o.Exe ?? "") is { Length: > 0 } d ? d : o.Launch, o.Launch, o.Launch, o.Added) { Mine = true, Exe = o.Exe });
+    public static IReadOnlyList<Entry> Index { get; private set; } = Array.Empty<Entry>();
+    public static event Action Changed;
+
+    /// <summary>Tira da lista. O jogo continua instalado e, se abrir, ainda liga o modo Jogo.</summary>
+    public static void Remove(Game g) { if (g.Mine) Memory.Own.RemoveAll(o => o.Launch == g.Launch); else Memory.Gone.Add(g.Folder); Memory.Save(); Changed?.Invoke(); }
+    public static void Restore(Game g) { Memory.Gone.Remove(g.Folder); Memory.Save(); Changed?.Invoke(); }
+    public static void Add(Entry e) => Add(e.Name, @"shell:AppsFolder\" + e.Id, e.Target, e.Id);
+    public static void AddFile(string file) => Add(Path.GetFileNameWithoutExtension(file), file, Target(file), null);
+    static void Add(string name, string launch, string exe, string id)
+    {
+        if (exe != null && !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exe = null;
+        string dir = FolderOf(exe);
+        // Já é reconhecido: basta voltar para a lista.
+        if (All.FirstOrDefault(g => g.Launch == launch || g.Launch == id || dir != null && g.Folder.Equals(dir, StringComparison.OrdinalIgnoreCase)) is { } known) { Restore(known); return; }
+        if (!Memory.Own.Any(o => o.Launch.Equals(launch, StringComparison.OrdinalIgnoreCase))) Memory.Own.Add(new() { Name = name, Launch = launch, Exe = exe, Added = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
+        Memory.Save(); Changed?.Invoke();
+    }
+    /// <summary>O programa por trás de um atalho.</summary>
+    static string Target(string file)
+    {
+        if (!file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return file;
+        try { dynamic s = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); return (string)s.CreateShortcut(file).TargetPath; } catch { return null; }
+    }
 
     static readonly Dictionary<IntPtr, string> exes = new();
     /// <summary>O jogo com janela aberta agora, com a janela e o programa dele.</summary>
@@ -90,13 +124,16 @@ static class Games
 /// <summary>O que os modos lembram entre uma vez e outra, em modos.json.</summary>
 static class Memory
 {
-    sealed class Data { public Dictionary<string, long> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase); }
+    public sealed class OwnGame { public string Name { get; set; } public string Launch { get; set; } public string Exe { get; set; } public long Added { get; set; } }
+    sealed class Data { public Dictionary<string, long> Games { get; set; } = new(StringComparer.OrdinalIgnoreCase); public HashSet<string> Hidden { get; set; } = new(); public List<OwnGame> Mine { get; set; } = new(); }
     static readonly string FilePath = Path.Combine(Apps.Dir, "modos.json");
     /// <summary>Nos testes nada é gravado.</summary>
     public static bool ReadOnly;
     static Data data;
-    static Data D { get { if (data == null) { try { data = JsonSerializer.Deserialize<Data>(File.ReadAllText(FilePath)); } catch { } data ??= new(); data.Games = new(data.Games ?? new(), StringComparer.OrdinalIgnoreCase); } return data; } }
-    static void Save() { if (ReadOnly) return; try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(FilePath, JsonSerializer.Serialize(D)); } catch { } }
+    static Data D { get { if (data == null) { try { if (!ReadOnly) data = JsonSerializer.Deserialize<Data>(File.ReadAllText(FilePath)); } catch { } data ??= new(); data.Games = new(data.Games ?? new(), StringComparer.OrdinalIgnoreCase); data.Hidden = new(data.Hidden ?? new(), StringComparer.OrdinalIgnoreCase); data.Mine = (data.Mine ?? new()).Where(o => !string.IsNullOrEmpty(o?.Name) && !string.IsNullOrEmpty(o.Launch)).ToList(); } return data; } }
+    public static HashSet<string> Gone => D.Hidden;
+    public static List<OwnGame> Own => D.Mine;
+    public static void Save() { if (ReadOnly) return; try { Directory.CreateDirectory(Apps.Dir); File.WriteAllText(FilePath, JsonSerializer.Serialize(D)); } catch { } }
     public static long Played(string folder) => D.Games.GetValueOrDefault(folder);
     public static void Play(string folder) { D.Games[folder] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(); Save(); }
 }
