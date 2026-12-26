@@ -7,6 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- O programa passa o dia aberto fazendo pouco: menos memória vale mais que velocidade. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
     <AssemblyName>Arquipelago</AssemblyName>
     <RootNamespace>Arquipelago</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>

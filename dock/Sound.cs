@@ -80,14 +80,17 @@ static class Sound
         finally { foreach (var x in new[] { o, d, en }) if (x != null) Marshal.ReleaseComObject(x); }
     }
 
-    public static List<Output> Outputs()
+    static List<Output> known = new(); static DateTime read;
+    /// <summary>Saídas ligadas. A lista só é refeita quando a saída em uso muda ou a cada 10 s.</summary>
+    public static List<Output> Outputs(bool fresh = false)
     {
-        var list = new List<Output>();
+        var list = new List<Output>(); IMMDeviceEnumerator en = null; IMMDevice def = null; IMMDeviceCollection col = null;
         try
         {
-            var en = New();
-            string now = en.GetDefaultAudioEndpoint(0, 1, out var def) == 0 && def.GetId(out var id0) == 0 ? id0 : null;
-            en.EnumAudioEndpoints(0, 1, out var col);
+            en = New();
+            string now = en.GetDefaultAudioEndpoint(0, 1, out def) == 0 && def.GetId(out var id0) == 0 ? id0 : null;
+            if (!fresh && known.Count > 0 && DateTime.UtcNow - read < TimeSpan.FromSeconds(10) && known.FirstOrDefault(o => o.InUse)?.Id == now) return known;
+            en.EnumAudioEndpoints(0, 1, out col);
             col.GetCount(out uint n);
             for (uint i = 0; i < n; i++)
             {
@@ -96,9 +99,13 @@ static class Sound
                 string name = null;
                 if (ps.GetValue(ref key, out var v) == 0) { if (v.vt == 31) name = Marshal.PtrToStringUni(v.p); Native.PropVariantClear(ref v); }
                 list.Add(new Output(id, Regex.Replace(name ?? id, @"(?<=\()\d+\s*-\s*|\s+(?=\))", "").Trim(), id == now));
+                Marshal.ReleaseComObject(ps); Marshal.ReleaseComObject(d);
             }
+            known = list; read = DateTime.UtcNow;
         }
         catch { }
+        // Sem soltar na hora, cada leitura deixava chaves do registro abertas até a faxina do .NET.
+        finally { foreach (var x in new object[] { col, def, en }) if (x != null) Marshal.ReleaseComObject(x); }
         return list;
     }
 

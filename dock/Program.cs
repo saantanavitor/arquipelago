@@ -85,7 +85,7 @@ static class Program
         };
         pulse.Start();
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        t.Tick += (_, _) => { if (stop.WaitOne(0)) Quit(); else Refresh(); };
+        t.Tick += (_, _) => { if (stop.WaitOne(0)) Quit(); else Refresh(); var pace = TimeSpan.FromMilliseconds(modes.Playing == null ? 250 : 500); if (t.Interval != pace) t.Interval = pace; }; // com jogo aberto, metade do trabalho
         t.Start();
         // Mudaram os monitores: refaz tudo.
         var redo = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
@@ -322,6 +322,15 @@ static class Program
         void Full(Mode m, string name) { pm.Choose(m); sw.View.ShowSound((50, false), new() { new Sound.App(@"C:\a\um.exe", "um", 50, false), new Sound.App(@"C:\a\dois.exe", "dois", 50, false), new Sound.App(@"C:\a\tres.exe", "tres", 50, false) }, new()); Pump(200); Is($"{name}: copiados à vista e tudo cabe em 1080 (pede {sw.View.Needs:0})", (sw.View.ClipsShown, sw.View.Needs <= 1080), (4, true)); }
         Full(Mode.Jogo, "Jogo com jogo aberto"); pm.See(null, null, DateTime.UtcNow.AddHours(5)); pm.See(null, null, DateTime.UtcNow.AddHours(6)); Full(Mode.Jogo, "Jogo sem jogo aberto"); Full(Mode.Livre, "Livre");
         Clips.Add("copiado agora"); sw.View.ShowClips(); Is("copiou no Livre: aparece na hora", sw.View.FirstClip, "copiado agora"); Shelf.Clear();
+        // Capa da música.
+        var dot = new RenderTargetBitmap(300, 300, 96, 96, PixelFormats.Pbgra32); var paint = new DrawingVisual(); using (var dc = paint.RenderOpen()) dc.DrawRectangle(Brushes.Crimson, null, new Rect(0, 0, 300, 300)); dot.Render(paint);
+        var pe = new PngBitmapEncoder(); pe.Frames.Add(BitmapFrame.Create(dot)); var pm2 = new MemoryStream(); pe.Save(pm2);
+        var keep = Media.Cover; Media.Cover = Media.Decode(pm2.ToArray()); sw.View.ShowMedia(); Is("a capa aparece, reduzida", (sw.View.HasCover, Media.Cover?.Image.PixelHeight ?? 0), (true, 160));
+        Media.Cover = Media.Decode(new byte[] { 1, 2, 3 }); sw.View.ShowMedia(); Is("capa estragada volta ao ícone", sw.View.HasCover, false); Media.Cover = keep;
+        // Ler o som não pode deixar recursos abertos.
+        int Handles() { using var me = System.Diagnostics.Process.GetCurrentProcess(); return me.HandleCount; }
+        Sound.Outputs(true); Sound.Apps(); Sound.Read(); int before = Handles(); for (int i = 0; i < 60; i++) { Sound.Outputs(true); Sound.Apps(); Sound.Read(); }
+        int grew = Handles() - before; Is($"60 leituras do som não acumulam recursos ({grew})", grew < 40, true);
         // Lista de jogos: tirar, trazer de volta e pôr os que não são reconhecidos.
         pm.Choose(Mode.Jogo); int had = sw.View.GamesShown; var off = Games.All.FirstOrDefault();
         if (off != null)

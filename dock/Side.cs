@@ -46,6 +46,7 @@ sealed class SideView : Grid
     readonly TextBlock clock = Look.Label("", 62), date = Look.Label("", 15, false, Look.Dim), battery = Look.Label("", 15, false, Look.Dim);
     readonly TextBlock title = Look.Label("", 16.5), artist = Look.Label("", 14, false, Look.Dim), play = Look.Glyph("\uE768", 20), outName = Look.Label("", 14, true, Look.Dim), shelf = Look.Label("", 15.5);
     readonly Border musicCard, listCard, shelfRow, trayCard, volumeCard, projectCard, clipCard;
+    readonly Border cover; Media.Art shown;
     readonly StackPanel projects = new(), clips = new(); readonly ScrollViewer scroll;
     /// <summary>Um botão por aparelho de som: os ícones do TrocaFone ou, sem ele, as saídas do Windows.</summary>
     readonly WrapPanel phones = new() { Margin = new Thickness(-7, 0, 0, -3) };
@@ -90,8 +91,9 @@ sealed class SideView : Grid
         more = Key("\uE712", "Som, ferramentas e energia", () => OpenPanel(new Panel("controles" + monitor, new ControlPanel(), 320), more));
         var keys = Look.Row(Key("\uE721", "Buscar", () => BarView.Search()), more, Key("\uE76B", "Recolher o painel", () => Fold(), 21)); keys.HorizontalAlignment = HorizontalAlignment.Right; keys.VerticalAlignment = VerticalAlignment.Top; keys.Margin = new Thickness(0, 14, 0, 0);
 
-        var cover = new Border { Width = 50, Height = 50, CornerRadius = new CornerRadius(13), Background = new LinearGradientBrush(Color.FromRgb(255, 122, 69), Color.FromRgb(138, 63, 252), 45), Child = Look.Glyph("\uEC4F", 23) };
+        cover = new Border { Width = 64, Height = 64, CornerRadius = new CornerRadius(12) }; RenderOptions.SetBitmapScalingMode(cover, BitmapScalingMode.HighQuality);
         musicCard = Card(Line(cover, Two(title, artist), Look.Row(Key("\uE892", "Anterior", () => Media.Do(Media.Previous)), Look.Button(play, () => Media.Do(Media.Toggle), new Thickness(9), 11), Key("\uE893", "Próxima", () => Media.Do(Media.Next)))));
+        musicCard.Padding = new Thickness(10, 10, 8, 10); musicCard.ClipToBounds = true; RenderOptions.SetBitmapScalingMode(musicCard, BitmapScalingMode.HighQuality); Art(null);
 
         outName.Margin = new Thickness(0, 0, 0, 3); outName.TextTrimming = TextTrimming.CharacterEllipsis;
         shelfRow = Look.Button(Line(Look.Glyph("\uE8B7", 19, Look.Accent), shelf, Look.Label("abrir", 14, false, Look.Dim)), () => OpenPanel(new ShelfPanel(), shelfRow), new Thickness(7, 9, 7, 9), 18); shelfRow.Margin = new Thickness(0, 10, 0, 0);
@@ -103,7 +105,7 @@ sealed class SideView : Grid
 
         var addText = Look.Label("Adicionar projeto", 14.5, false, Look.Dim);
         var add = Look.Button(Line(Look.Glyph("\uE710", 14, Look.Dim), addText, new Border()), Projects.Pick, new Thickness(9, 8, 8, 8), 13); add.Margin = new Thickness(-7, 2, -7, -5); add.ToolTip = "Escolher a pasta de um projeto";
-        projectCard = Card(new StackPanel { Children = { new ScrollViewer { Content = projects, MaxHeight = 322, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Margin = new Thickness(-7, 0, -7, 0) }, add } }, "Projetos");
+        projectCard = Card(new StackPanel { Children = { new ScrollViewer { Content = projects, MaxHeight = 308, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Margin = new Thickness(-7, 0, -7, 0) }, add } }, "Projetos");
         clips.Margin = new Thickness(-7, 0, -7, -4); clipCard = Card(clips, "Últimos copiados");
 
         var top = new StackPanel { Children = { new Border { CornerRadius = new CornerRadius(16), Background = Look.B(255, 255, 255, 18), Padding = new Thickness(5), Child = tabs }, new Grid { Children = { time, keys } }, Card(new StackPanel { Children = { outName, phones } }), projectCard, volumeCard, clipCard, musicCard, shelfRow, listCard } };
@@ -162,7 +164,7 @@ sealed class SideView : Grid
         projectCard.Visibility = work ? Visibility.Visible : Visibility.Collapsed; volumeCard.Visibility = work ? Visibility.Collapsed : Visibility.Visible;
         ShowProjects(); clipSeen = null; ShowClips();
         Games_(); listHead.Text = modes.Playing == null ? "Seus jogos" : "Outros jogos";
-        listCard.Visibility = play ? Visibility.Visible : Visibility.Collapsed;
+        listCard.Visibility = play ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public int ProjectsShown => projects.Children.Count;
@@ -223,8 +225,19 @@ sealed class SideView : Grid
         if (slow) battery.Text = Stats.Battery() is { } b ? $"{b.level}%{(b.charging ? " carregando" : "")}" : "";
     }
 
+    void Art(Media.Art a)
+    {
+        if (a != null && a == shown) return; shown = a;
+        cover.Child = a == null ? Look.Glyph("\uEC4F", 28) : null;
+        cover.Background = a == null ? new LinearGradientBrush(Color.FromRgb(255, 122, 69), Color.FromRgb(138, 63, 252), 45) : new ImageBrush(a.Image) { Stretch = Stretch.UniformToFill };
+        // O cartão pega as cores da capa.
+        musicCard.Background = a == null ? Look.B(255, 255, 255, 17) : new ImageBrush(a.Tint) { Stretch = Stretch.Fill, Opacity = .3 };
+    }
+    public bool HasCover => shown != null;
+
     public void ShowMedia()
     {
+        Art(Media.Cover);
         var t = Media.Now; musicCard.Visibility = t == null ? Visibility.Collapsed : Visibility.Visible; if (t == null) return;
         title.Text = t.Title; artist.Text = t.Artist; artist.Visibility = t.Artist.Length > 0 ? Visibility.Visible : Visibility.Collapsed; play.Text = t.Playing ? "\uE769" : "\uE768";
     }
@@ -247,7 +260,7 @@ sealed class SideView : Grid
         if (all is { } v) rows["geral"].Show(v.level, v.mute);
         for (int i = 0; i < want.Count; i++) { var r = rows[want[i]]; if (volumes.Children.IndexOf(r) != i) { volumes.Children.Remove(r); volumes.Children.Insert(i, r); } }
         outName.Text = outs.FirstOrDefault(o => o.InUse)?.Name ?? "Sem saída de som"; this.outs = outs;
-        if (!Phones.Any()) ShowOutputs();
+        if (!Phones.Any()) ShowOutputs();
     }
     List<Sound.Output> outs = new();
     static IEnumerable<TrayIcon> Phones => Tray.Icons.Where(i => i.Right && i.Pinned && !i.Hidden && i.Image != null);
@@ -323,7 +336,7 @@ sealed class SideWindow : Docked
     public override void Pulse(bool slow)
     {
         View.ShowClock(slow); View.ShowClips();
-        if (busy || !slow) return;
+        if (busy || !slow || folded || !Native.IsWindowVisible(hwnd)) return; // recolhido ou escondido por um jogo: nada a mostrar
         busy = true; // a lista de programas com som pode demorar: fora da tela, para nada engasgar
         Task.Run(() => (Sound.Read(), Sound.Apps(), Sound.Outputs())).ContinueWith(t => Dispatcher.BeginInvoke(() => { busy = false; if (t.IsCompletedSuccessfully) View.ShowSound(t.Result.Item1, t.Result.Item2, t.Result.Item3); }));
     }

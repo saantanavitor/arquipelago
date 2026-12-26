@@ -1,4 +1,6 @@
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows.Media.Imaging;
 
 namespace Arquipelago;
 
@@ -7,6 +9,9 @@ static unsafe class Media
 {
     public sealed record Track(string Title, string Artist, bool Playing);
     public static volatile Track Now;
+    /// <summary>A capa, e ela reduzida a poucos pontos, para colorir o fundo do cartão.</summary>
+    public sealed record Art(BitmapSource Image, BitmapSource Tint);
+    public static volatile Art Cover;
     public static event Action Changed;
     static readonly System.Collections.Concurrent.ConcurrentQueue<int> orders = new();
     static readonly AutoResetEvent wake = new(false);
@@ -19,10 +24,10 @@ static unsafe class Media
     static void Loop()
     {
         RoInitialize(1);
-        IntPtr mgr = IntPtr.Zero;
+        IntPtr mgr = IntPtr.Zero; string song = null; byte[] last = null; int beat = 0;
         while (true)
         {
-            Track t = null;
+            Track t = null; byte[] art = null; bool looked = false;
             try
             {
                 if (mgr == IntPtr.Zero) mgr = Manager();
@@ -34,16 +39,52 @@ static unsafe class Media
                         IntPtr p = Wait(Get(s, 7), true), info = Get(s, 9);
                         int status = 0;
                         if (info != IntPtr.Zero) { ((delegate* unmanaged<IntPtr, int*, int>)Slot(info, 7))(info, &status); Release(info); }
-                        if (p != IntPtr.Zero) { t = new Track(Text(p, 6), Text(p, 9), status == 4); Release(p); }
+                        if (p != IntPtr.Zero) { t = new Track(Text(p, 6), Text(p, 9), status == 4);
+                            // Muitos players trocam o título antes da capa: olha algumas vezes depois da troca e para.
+                            string now = t.Title + "\n" + t.Artist; if (now != song) { song = now; beat = 0; } else if (beat < 99) beat++;
+                            if (beat is 0 or 1 or 2 or 4 or 8) { looked = true; try { art = Picture(p); } catch { } }
+                            Release(p);
+                        }
                         if (string.IsNullOrWhiteSpace(t?.Title)) t = null;
                     }
                     finally { Release(s); }
             }
             catch { mgr = IntPtr.Zero; }
-            if (!Equals(t, Now)) { Now = t; Changed?.Invoke(); }
+            bool fresh = !Equals(t, Now);
+            if (t == null) { fresh |= Cover != null; Cover = null; last = null; song = null; }
+            else if (looked && art != null && (last == null || !art.AsSpan().SequenceEqual(last))) { last = art; Cover = Decode(art); fresh = true; }
+            else if (looked && art == null && beat >= 2 && Cover != null) { last = null; Cover = null; fresh = true; } // esta não tem capa
+            if (fresh) { Now = t; Changed?.Invoke(); }
             if (wake.WaitOne(1000)) Thread.Sleep(250); // dá tempo de o player reagir
         }
     }
+
+    /// <summary>A capa que o player entregou ao Windows. Nada é buscado na internet.</summary>
+    static byte[] Picture(IntPtr track)
+    {
+        IntPtr r = Get(track, 15); if (r == IntPtr.Zero) return null;
+        IntPtr s = IntPtr.Zero;
+        try
+        {
+            s = Wait(Get(r, 6), true); if (s == IntPtr.Zero) return null;
+            var iid = typeof(System.Runtime.InteropServices.ComTypes.IStream).GUID;
+            if (CreateStreamOverRandomAccessStream(s, ref iid, out var f) < 0) return null;
+            try
+            {
+                var o = new MemoryStream(); var b = new byte[65536]; int n = 0;
+                do { f.Read(b, b.Length, (IntPtr)(&n)); o.Write(b, 0, n); } while (n > 0 && o.Length < 8 << 20);
+                return o.Length > 0 ? o.ToArray() : null;
+            }
+            finally { Marshal.ReleaseComObject(f); }
+        }
+        finally { Release(s); Release(r); }
+    }
+    public static Art Decode(byte[] b)
+    {
+        BitmapSource At(int wide) { var i = new BitmapImage(); i.BeginInit(); i.CacheOption = BitmapCacheOption.OnLoad; i.CreateOptions = BitmapCreateOptions.IgnoreColorProfile; i.DecodePixelHeight = wide; i.StreamSource = new MemoryStream(b); i.EndInit(); i.Freeze(); return i; }
+        try { return new(At(160), At(5)); } catch { return null; }
+    }
+    [DllImport("shcore.dll")] static extern int CreateStreamOverRandomAccessStream(IntPtr s, ref Guid iid, out System.Runtime.InteropServices.ComTypes.IStream o);
 
     static void* Slot(IntPtr o, int i) => (*(void***)o)[i];
     static IntPtr Get(IntPtr o, int i) { IntPtr r; int hr = ((delegate* unmanaged<IntPtr, IntPtr*, int>)Slot(o, i))(o, &r); if (hr < 0) Marshal.ThrowExceptionForHR(hr); return r; }
