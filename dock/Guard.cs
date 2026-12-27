@@ -4,11 +4,13 @@ using System.IO;
 namespace Arquipelago;
 
 /// <summary>
-/// Um segundo processo, bem leve, que só espera. Se o programa cair, travar girando em falso ou for encerrado à força, ele abre de novo;
+/// Um segundo processo, bem leve, que só espera. Se o programa cair, travar (girando em falso ou congelado) ou for encerrado à força, ele abre de novo;
 /// se cair várias vezes seguidas, devolve a barra do Windows. Sair pelo menu encerra os dois.
 /// </summary>
 static class Guard
 {
+    /// <summary>O programa dá um sinal a cada meio segundo; sem sinal, ele congelou.</summary>
+    public static EventWaitHandle Beat(int pid) => new(false, EventResetMode.AutoReset, "Arquipelago.Vivo." + pid);
     static string Suffix(bool test) => test ? ".Teste" : "";
 
     /// <summary>Chamado pelo programa ao abrir. O vigia tem outro nome de arquivo para não ser encerrado junto.</summary>
@@ -37,12 +39,14 @@ static class Guard
         {
             using var p = Process.GetProcessById(int.Parse(a[1])); using var end = new ManualResetEvent(false) { SafeWaitHandle = new(p.SafeHandle.DangerousGetHandle(), false) };
             // Normalmente o programa usa perto de nada. Três medidas seguidas com um núcleo quase cheio: travou (já houve, com o driver de vídeo reiniciando).
-            var used = p.TotalProcessorTime; var clock = Stopwatch.StartNew(); int hot = 0;
+            var used = p.TotalProcessorTime; var clock = Stopwatch.StartNew(); int hot = 0, quiet = 0; bool known = false; using var beat = Beat(p.Id);
             for (int r; (r = WaitHandle.WaitAny(new WaitHandle[] { stop, end }, 5000)) != 1;)
             {
                 if (r == 0) return; // saiu porque você pediu
                 p.Refresh(); var now = p.TotalProcessorTime; hot = Stuck(now - used, clock.Elapsed) ? hot + 1 : 0; used = now; clock.Restart();
-                if (hot == 3) { try { p.Kill(); p.WaitForExit(3000); } catch { } break; }
+                // Só conta depois do primeiro sinal, para não confundir com a abertura. Seis medidas em silêncio: 30 segundos congelado.
+                if (beat.WaitOne(0)) { known = true; quiet = 0; } else if (known) quiet++;
+                if (hot == 3 || quiet == 6) { if (!test) Apps.Log(hot == 3 ? "O vigia reabriu: travado, gastando processador" : "O vigia reabriu: congelado"); try { p.Kill(); p.WaitForExit(3000); } catch { } break; }
             }
         }
         catch (ArgumentException) { } // já tinha caído

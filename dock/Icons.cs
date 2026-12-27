@@ -8,7 +8,13 @@ namespace Arquipelago;
 /// <summary>Deixa todos os ícones com a mesma forma: quem não é um bloco ganha um.</summary>
 static class Icons
 {
-    const int N = 192;
+    const int N = 128; // o maior aparece com uns 86 pontos, numa tela a 150%
+    const double U = N / 192.0;
+
+    // Lembrados enquanto alguém os usa: trocar de aba ou abrir um jogo não relê tudo do disco.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, WeakReference<BitmapSource>> seen = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Programas mudaram: os ícones são lidos de novo.</summary>
+    public static void Forget() => seen.Clear();
 
     /// <summary>Quadrado de cantos contínuos, como nos ícones do Mac.</summary>
     public static Geometry Squircle(double size)
@@ -32,10 +38,13 @@ static class Icons
     public static BitmapSource Load(string path)
     {
         if (string.IsNullOrEmpty(path)) return null;
+        if (seen.TryGetValue(path, out var w) && w.TryGetTarget(out var had)) return had;
         try
         {
             // Programa sem ícone grande: o Windows devolve um pequeno dentro de uma moldura quase vazia.
-            return Tile(Raw(path, 256), .2) ?? Tile(Raw(path, 48), 0);
+            var i = Tile(Raw(path, 256), .2) ?? Tile(Raw(path, 48), 0);
+            if (i != null) { if (seen.Count > 300) foreach (var k in seen.Where(k => !k.Value.TryGetTarget(out _)).ToList()) seen.TryRemove(k.Key, out _); seen[path] = new(i); }
+            return i;
         }
         catch { return null; }
     }
@@ -111,13 +120,15 @@ static class Icons
                 d.DrawImage(crop, new Rect((N - bw * k) / 2, (N - bh * k) / 2, bw * k, bh * k));
             }
             // Fio de luz em cima, para dar volume.
-            d.DrawGeometry(null, new Pen(new LinearGradientBrush(Color.FromArgb(120, 255, 255, 255), Color.FromArgb(18, 255, 255, 255), 90), 5), shape);
+            d.DrawGeometry(null, new Pen(new LinearGradientBrush(Color.FromArgb(120, 255, 255, 255), Color.FromArgb(18, 255, 255, 255), 90), 5 * U), shape);
             d.Pop();
         }
         return Bake(v);
     }
 
-    public static BitmapSource Launcher()
+    static BitmapSource launcher;
+    public static BitmapSource Launcher() => launcher ??= DrawLauncher();
+    static BitmapSource DrawLauncher()
     {
         var shape = Squircle(N);
         var v = new DrawingVisual();
@@ -127,8 +138,8 @@ static class Icons
             d.DrawRectangle(new LinearGradientBrush(Color.FromRgb(118, 132, 255), Color.FromRgb(88, 70, 214), 60), null, new Rect(0, 0, N, N));
             for (int i = 0; i < 9; i++)
                 d.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(245, 255, 255, 255)), null,
-                    new Rect(N * .26 + i % 3 * N * .18, N * .26 + i / 3 * N * .18, N * .12, N * .12), 6, 6);
-            d.DrawGeometry(null, new Pen(new LinearGradientBrush(Color.FromArgb(130, 255, 255, 255), Color.FromArgb(18, 255, 255, 255), 90), 5), shape);
+                    new Rect(N * .26 + i % 3 * N * .18, N * .26 + i / 3 * N * .18, N * .12, N * .12), 6 * U, 6 * U);
+            d.DrawGeometry(null, new Pen(new LinearGradientBrush(Color.FromArgb(130, 255, 255, 255), Color.FromArgb(18, 255, 255, 255), 90), 5 * U), shape);
             d.Pop();
         }
         return Bake(v);

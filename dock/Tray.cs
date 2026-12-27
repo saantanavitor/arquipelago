@@ -157,6 +157,7 @@ static class Tray
     public static int Answer(uint owner, uint id, uint msg, bool tells)
     {
         var k = (owner, id); int n = heard.GetValueOrDefault(k);
+        if (heard.Count > 300) foreach (var old in heard.Keys.Where(o => !Native.IsWindow((IntPtr)o.Item1)).ToList()) heard.Remove(old);
         if (tells) heard[k] = -1; else if (msg == 1 && n is >= 0 and < 3) { heard[k] = n + 1; return 0; }
         return 1;
     }

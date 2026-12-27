@@ -22,31 +22,32 @@ static class Glass
         Native.RECT GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string m);
     }
 
-    /// <summary>Muda quando o papel de parede de algum monitor muda, inclusive em apresentação de slides.</summary>
+    /// <summary>Muda quando o papel de parede de algum monitor muda, inclusive em apresentação de slides. Quem responde é o Explorer: se ele travar, trava quem perguntou. Chamar fora da tela.</summary>
     public static string Stamp()
     {
+        IDesktopWallpaper dw = null;
         try
         {
-            var dw = (IDesktopWallpaper)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD")));
+            dw = (IDesktopWallpaper)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD")));
             var o = "";
             for (uint i = 0; i < dw.GetMonitorDevicePathCount(); i++)
             {
                 string f = dw.GetWallpaper(dw.GetMonitorDevicePathAt(i));
                 o += f + (File.Exists(f) ? File.GetLastWriteTimeUtc(f).Ticks : 0);
             }
-            Marshal.ReleaseComObject(dw);
             return o;
         }
         catch { return null; }
+        finally { if (dw != null) Marshal.ReleaseComObject(dw); }
     }
 
     /// <summary>Papel de parede de um monitor, no tamanho dele (modo "preencher").</summary>
     public static BitmapSource Wallpaper(Native.RECT mon)
     {
-        string file = null;
+        string file = null; IDesktopWallpaper dw = null;
         try
         {
-            var dw = (IDesktopWallpaper)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD")));
+            dw = (IDesktopWallpaper)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD")));
             for (uint i = 0; i < dw.GetMonitorDevicePathCount(); i++)
             {
                 string id = dw.GetMonitorDevicePathAt(i);
@@ -56,6 +57,7 @@ static class Glass
             }
         }
         catch { }
+        finally { if (dw != null) Marshal.ReleaseComObject(dw); }
         if (string.IsNullOrEmpty(file) || !File.Exists(file))
             file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Themes\TranscodedWallpaper");
         var v = new DrawingVisual();

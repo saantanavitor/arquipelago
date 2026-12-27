@@ -37,6 +37,7 @@ static class Program
         if (!first) return;
         if (args.Contains("--inicio") && !Startup.Early()) return;
         stop.Reset();
+        using var alive = Guard.Beat(Environment.ProcessId);
         if (!test || args.Contains("--com-vigia")) Guard.Start(Array.IndexOf(args, "--voltou") is var fell and >= 0 && fell + 1 < args.Length && int.TryParse(args[fell + 1], out int falls) ? falls : 0, test);
 
         if (test && args.Contains("--girar")) new Thread(() => { while (true) { } }) { IsBackground = true }.Start(); // teste do vigia
@@ -89,17 +90,20 @@ static class Program
         OpenSearch(app, apps, test);
         void Each(Action<Docked> a) => app.Dispatcher.BeginInvoke(() => { foreach (var b in bars) a(b); });
         Media.Start();
-        Tray.Changed += () => Each(v => v.ShowTray());
+        bool due = false; // vários avisos seguidos viram um desenho só
+        Tray.Changed += () => { if (due) return; due = true; app.Dispatcher.BeginInvoke(() => { due = false; foreach (var b in bars) b.ShowTray(); }); };
         Shelf.Changed += () => Each(v => v.ShowTools());
         if (!test) Tray.Start(app.Dispatcher); // só pode haver uma bandeja por vez
         int beat = 0;
         var pulse = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         pulse.Tick += (_, _) =>
         {
-            bool slow = beat++ % 4 == 0;
+            alive.Set(); bool slow = beat++ % 4 == 0;
             foreach (var b in bars) b.Pulse(slow);
         };
         pulse.Start();
+        if (test && args.Contains("--parar")) { var halt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; halt.Tick += (_, _) => Thread.Sleep(Timeout.Infinite); halt.Start(); } // teste do vigia
+        Task.Delay(20000).ContinueWith(_ => Apps.Tidy()); // a abertura usa bem mais memória que o dia a dia
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         t.Tick += (_, _) => { if (stop.WaitOne(0)) Quit(); else Refresh(); var pace = TimeSpan.FromMilliseconds(modes.Playing == null ? 250 : 500); if (t.Interval != pace) t.Interval = pace; }; // com jogo aberto, metade do trabalho
         t.Start();
@@ -110,9 +114,11 @@ static class Program
         SystemEvents.DisplaySettingsChanged += (_, _) => Later();
         move = () => { if (!redo.IsEnabled) redo.Start(); };
         SideWindow.Changed += () => { if (SideWindow.On) { Games.Load(apps.Index); Harness(apps); } Later(); };
-        var wall = Glass.Stamp();
+        string wall = null; bool asking = false; Task.Run(Glass.Stamp).ContinueWith(t => wall ??= t.Result);
         var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        look.Tick += (_, _) => { if (!test) Layouts.Guard(); if (Glass.Stamp() is { } w && w != wall) { wall = w; foreach (var b in bars) b.Repaint(); } };
+        look.Tick += (_, _) => { if (!test) Layouts.Guard(); if (asking) return; asking = true;
+            Task.Run(Glass.Stamp).ContinueWith(t => app.Dispatcher.BeginInvoke(() => { asking = false; if (t.Result is not { } w || w == wall) return; bool first = wall == null; wall = w; if (!first) foreach (var b in bars) b.Repaint(); }));
+        };
         look.Start();
         // O que foi instalado com o Arquipélago aberto também entra na busca e na lista de jogos.
         Apps.Freshen = () => { if (modes.Playing == null) apps.Renew(SideWindow.On); };
@@ -363,6 +369,10 @@ static class Program
         var pe = new PngBitmapEncoder(); pe.Frames.Add(BitmapFrame.Create(dot)); var pm2 = new MemoryStream(); pe.Save(pm2);
         var keep = Media.Cover; Media.Cover = Media.Decode(pm2.ToArray()); sw.View.ShowMedia(); Is("a capa aparece, reduzida", (sw.View.HasCover, Media.Cover?.Image.PixelHeight ?? 0), (true, 160));
         Media.Cover = Media.Decode(new byte[] { 1, 2, 3 }); sw.View.ShowMedia(); Is("capa estragada volta ao ícone", sw.View.HasCover, false); Media.Cover = keep;
+        // Memória: tetos do que foi copiado e ícone lido uma vez só.
+        var clip0 = Clips.Recent.ToList(); Clips.Recent.Clear(); foreach (int n in new[] { 1, 2, 3 }) Clips.Add(new string((char)('a' + n), 100_000)); Clips.Trim(250_000); int left2 = Clips.Recent.Count; Clips.Trim(10); int last_ = Clips.Recent.Count;
+        Clips.Recent.Clear(); Clips.Recent.AddRange(Enumerable.Range(0, 3).Select(_ => new Clip { Png = new byte[1000] })); Clips.Trim(images: 1500); Is("copiados: sai o mais antigo ao passar do teto, nunca o último", (left2, last_, Clips.Recent.Count), (2, 1, 1)); Clips.Recent.Clear(); Clips.Recent.AddRange(clip0);
+        string np = Path.Combine(Environment.SystemDirectory, "charmap.exe"); var ic = Icons.Load(np); Is("ícone em uso não é lido de novo", ic != null && ReferenceEquals(ic, Icons.Load(np)), true);
         // Ler o som não pode deixar recursos abertos.
         int Handles() { using var me = System.Diagnostics.Process.GetCurrentProcess(); return me.HandleCount; }
         Sound.Outputs(true); Sound.Apps(); Sound.Read(); int before = Handles(); for (int i = 0; i < 60; i++) { Sound.Outputs(true); Sound.Apps(); Sound.Read(); }

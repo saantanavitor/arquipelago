@@ -52,10 +52,24 @@ static class Clips
         return Vault(GetClipboardOwner()) || Vault(Native.GetForegroundWindow());
     }
 
-    static uint own;
-    public static void Changed(int tries = 0)
+    static volatile uint own;
+    static Dispatcher reader;
+    // O conteúdo copiado é entregue pelo programa de onde veio. Se ele travar, só esta leitura espera; a barra e o painel seguem.
+    static Dispatcher Reader()
     {
-        if (Paused) return;
+        if (reader != null) return reader;
+        using var ready = new ManualResetEventSlim();
+        var t = new Thread(() => { reader = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); }) { IsBackground = true, Name = "copiados" };
+        t.SetApartmentState(ApartmentState.STA); t.Start(); ready.Wait(); return reader;
+    }
+    public static void Changed()
+    {
+        // Quem estava na frente é visto já, antes que a pessoa troque de janela.
+        if (Paused || Vault(Native.GetForegroundWindow())) return;
+        var ui = Dispatcher.CurrentDispatcher; Reader().BeginInvoke(() => Read(ui, 0));
+    }
+    static void Read(Dispatcher ui, int tries)
+    {
         uint seq = GetClipboardSequenceNumber();
         if (seq == own) return;
         try
@@ -65,15 +79,15 @@ static class Clips
             BitmapSource img = text == null && Clipboard.ContainsImage() ? Clipboard.GetImage() : null;
             // Se algo novo foi copiado durante a leitura, o conteúdo pode não ser o que foi conferido: descarta.
             if (GetClipboardSequenceNumber() != seq) return;
-            if (!string.IsNullOrWhiteSpace(text)) Add(text); else if (img != null) Add(img);
+            if (!string.IsNullOrWhiteSpace(text)) { if (text.Length <= MaxChars) ui.BeginInvoke(() => Add(text)); } else if (img != null && Make(img) is var (c, full)) ui.BeginInvoke(() => Put(c, full));
         }
         catch (COMException) when (tries < 5) // outro programa está com a área de transferência aberta
         {
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
-            t.Tick += (_, _) => { t.Stop(); if (GetClipboardSequenceNumber() == seq) Changed(tries + 1); };
+            t.Tick += (_, _) => { t.Stop(); if (GetClipboardSequenceNumber() == seq) Read(ui, tries + 1); };
             t.Start();
         }
-        catch (Exception e) when (e is COMException or OutOfMemoryException or ArgumentException) { }
+        catch { } // roda sozinha: um erro aqui não pode derrubar o programa
     }
 
     public static void Add(string text)
@@ -82,24 +96,41 @@ static class Clips
         Recent.RemoveAll(c => c.Text == text);
         Recent.Insert(0, new Clip { Text = text });
         foreach (var c in Recent.Where(c => c.Text != null).Skip(MaxTexts).ToList()) Recent.Remove(c);
+        Trim();
     }
 
-    public static void Add(BitmapSource img)
+    /// <summary>Além da quantidade, um teto de memória: uns 8 MB de textos e 40 MB de imagens. Saem os mais antigos, nunca o último.</summary>
+    public static void Trim(long texts = 4_000_000, long images = 40 << 20)
     {
-        if ((long)img.PixelWidth * img.PixelHeight > 40_000_000) return;
+        long t = 0, i = 0;
+        foreach (var c in Recent.ToList()) if (c.Text != null ? (t += c.Text.Length) > texts && t > c.Text.Length : (i += c.Png?.Length ?? 0) > images && i > c.Png.Length) Recent.Remove(c);
+    }
+
+    public static void Add(BitmapSource img) { if (Make(img) is var (c, full)) Put(c, full); }
+
+    static (Clip, BitmapSource)? Make(BitmapSource img)
+    {
+        if ((long)img.PixelWidth * img.PixelHeight > 40_000_000) return null;
         var solid = new FormatConvertedBitmap(img, PixelFormats.Bgr24, null, 0); // sem isso, algumas cópias ficam transparentes
         double k = Math.Min(1, Math.Min(400.0 / img.PixelWidth, 120.0 / img.PixelHeight));
         var thumb = new WriteableBitmap(new TransformedBitmap(solid, new ScaleTransform(k, k))); thumb.Freeze();
         // Um mesmo print costuma avisar mais de uma vez: a impressão digital evita repetir.
         var px = new byte[thumb.BackBufferStride * thumb.PixelHeight]; thumb.CopyPixels(px, thumb.BackBufferStride, 0);
         string print = $"{img.PixelWidth}x{img.PixelHeight} {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(px))}";
-        if (Recent.FirstOrDefault(c => c.Print == print) is { } same) { same.At = DateTime.Now; Recent.Remove(same); Recent.Insert(0, same); return; }
         var full = new WriteableBitmap(solid); full.Freeze();
-        var c = new Clip { Thumb = thumb, Print = print, Size = $"{img.PixelWidth} × {img.PixelHeight}" };
+        return (new Clip { Thumb = thumb, Print = print, Size = $"{img.PixelWidth} × {img.PixelHeight}" }, full);
+    }
+
+    static void Put(Clip c, BitmapSource full)
+    {
+        if (Recent.FirstOrDefault(x => x.Print == c.Print) is { } same) { same.At = DateTime.Now; Recent.Remove(same); Recent.Insert(0, same); return; }
         Recent.Insert(0, c);
         foreach (var x in Recent.Where(x => x.Text == null).Skip(MaxImages).ToList()) Recent.Remove(x);
-        Task.Run(() => { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(full)); using var m = new MemoryStream(); e.Save(m); c.Png = m.ToArray(); });
+        var ui = Dispatcher.CurrentDispatcher;
+        Task.Run(() => { Pack(c, full); ui.BeginInvoke(() => Trim()); }).ContinueWith(_ => Apps.Tidy()); // a imagem inteira ocupa dezenas de MB: devolve já
     }
+
+    static void Pack(Clip c, BitmapSource full) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(full)); using var m = new MemoryStream(); e.Save(m); c.Png = m.ToArray(); }
 
     public static bool Copy(Clip c)
     {

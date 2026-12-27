@@ -61,6 +61,11 @@ static class Proof
             var img = Clips.Recent[0]; Clips.Copy(Clips.Recent[1]); Pump(250); Is("copiar do histórico devolve o texto", Clipboard.GetText(), "texto comum"); Is("sem duplicar", Clips.Recent.Count, 3);
             Is("copiar a imagem de volta", (Clips.Copy(img), Clipboard.ContainsImage()), (true, true)); Pump(200);
             var c = Clips.Recent.First(x => x.Text == "liberado"); Clips.Toggle(c); c.Name = "chave pix"; Is("fixar tira dos recentes", (Clips.Fixed.Count, Has("liberado")), (1, false));
+            // Copiado de um programa que travou: a tela não pode esperar por ele.
+            var held = new Thread(() => { var d = new DataObject(); d.SetText("de um programa travado"); Clipboard.SetDataObject(d, false); Thread.Sleep(2500); var f = new DispatcherFrame(); var q = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; q.Tick += (_, _) => { q.Stop(); f.Continue = false; }; q.Start(); Dispatcher.PushFrame(f); }) { IsBackground = true }; held.SetApartmentState(ApartmentState.STA); held.Start();
+            double worst = 0; bool early = false; var sw = System.Diagnostics.Stopwatch.StartNew(); while (sw.ElapsedMilliseconds < 1800) { double t0 = sw.Elapsed.TotalMilliseconds; Pump(20); worst = Math.Max(worst, sw.Elapsed.TotalMilliseconds - t0); early |= Has("de um programa travado"); }
+            for (int i = 0; i < 60 && !Has("de um programa travado"); i++) Pump(50);
+            Is($"quem copiou travou: a tela segue ({worst:0} ms) e o texto entra depois", (worst < 250, early, Has("de um programa travado")), (true, false, true));
             for (int i = 0; i < 80; i++) Clips.Add("n" + i); Is("limite de textos", Clips.Recent.Count(x => x.Text != null), 60);
             var s = new Search(new Apps(true).Index); s.SetText("pix"); Is("busca acha o texto pronto", s.Titles[0], "chave pix");
             foreach (var q in new[] { "metade", "janela", "copiados", "texto", "prateleira" }) { s.SetText(q); Is($"busca \"{q}\" acha a ferramenta", s.Titles.Any(t => Tools.All.Any(a => a.name == t)), true); }

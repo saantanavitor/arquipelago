@@ -36,21 +36,20 @@ static unsafe class Media
                     try
                     {
                         while (orders.TryDequeue(out int o)) try { Release(Wait(Get(s, o), false)); } catch { } // um player que não responde não esconde a música
-                        IntPtr p = Wait(Get(s, 7), true), info = Get(s, 9);
-                        int status = 0;
+                        int status = 0; IntPtr info = Get(s, 9);
                         if (info != IntPtr.Zero) { ((delegate* unmanaged<IntPtr, int*, int>)Slot(info, 7))(info, &status); Release(info); }
-                        if (p != IntPtr.Zero) { t = new Track(Text(p, 6), Text(p, 9), status == 4);
+                        IntPtr p = Wait(Get(s, 7), true);
+                        if (p != IntPtr.Zero) try { t = new Track(Text(p, 6), Text(p, 9), status == 4);
                             // Muitos players trocam o título antes da capa: olha algumas vezes depois da troca e para.
                             string now = t.Title + "\n" + t.Artist; if (now != song) { song = now; beat = 0; } else if (beat < 99) beat++;
                             if (beat is 0 or 1 or 2 or 4 or 8) { looked = true; try { art = Picture(p); } catch { } }
-                            Release(p);
-                        }
+                        } finally { Release(p); }
                         if (string.IsNullOrWhiteSpace(t?.Title)) t = null;
                     }
                     finally { Release(s); }
                 else orders.Clear(); // sem player, o clique não fica guardado para o próximo
             }
-            catch { mgr = IntPtr.Zero; }
+            catch { Release(mgr); mgr = IntPtr.Zero; } // sem soltar, um player com defeito somava um por segundo
             bool fresh = !Equals(t, Now);
             if (t == null) { fresh |= Cover != null; Cover = null; last = null; song = null; }
             else if (looked && art != null && (last == null || !art.AsSpan().SequenceEqual(last))) { last = art; Cover = Decode(art); fresh = true; }

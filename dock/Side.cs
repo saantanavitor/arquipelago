@@ -153,7 +153,7 @@ sealed class SideView : Grid
 
     void Games_()
     {
-        games.Children.Clear();
+        games.Children.Clear(); if (modes.Now != Mode.Jogo) return; // a lista só aparece no Jogo
         foreach (var g in Games.Recent.Where(g => g.Id != modes.Playing?.Id).Take(24))
         {
             var i = new Image { Source = Icons.Load(g.IconFrom) ?? Icons.Launcher(), Width = 46, Height = 46 }; RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality);
@@ -385,12 +385,13 @@ sealed class SideWindow : Docked
     public override void Pulse(bool slow)
     {
         View.ShowClock(slow); View.ShowClips();
-        if (!reading && !folded && DateTime.UtcNow - disks > TimeSpan.FromMinutes(1))
+        if (folded || !Native.IsWindowVisible(hwnd)) return; // recolhido ou escondido por um jogo: nada a mostrar, e o disco não é acordado
+        if (!reading && DateTime.UtcNow - disks > TimeSpan.FromMinutes(1))
         {
             reading = true; disks = DateTime.UtcNow;
             Task.Run(Disks.Read).ContinueWith(t => Dispatcher.BeginInvoke(() => { reading = false; if (t.IsCompletedSuccessfully) View.Drives.Show(t.Result); }));
         }
-        if (busy || !slow || folded || !Native.IsWindowVisible(hwnd)) return; // recolhido ou escondido por um jogo: nada a mostrar
+        if (busy || !slow) return;
         busy = true; // a lista de programas com som pode demorar: fora da tela, para nada engasgar
         Task.Run(() => (Sound.Read(), Sound.Apps(), Sound.Outputs())).ContinueWith(t => Dispatcher.BeginInvoke(() => { busy = false; if (t.IsCompletedSuccessfully) View.ShowSound(t.Result.Item1, t.Result.Item2, t.Result.Item3); }));
     }

@@ -46,8 +46,8 @@ sealed class BarView : Grid
         bat.Margin = new Thickness(5, 0, 0, 0);
         battery = Look.Row(batIcon, bat); ((FrameworkElement)battery).Margin = new Thickness(12, 0, 0, 0);
         vb = Look.Button(Look.Row(volIcon, battery), () => OpenPanel(new Panel("controles" + monitor, new ControlPanel(), 320), vb), T(10, 8), 9);
-        vb.MouseRightButtonUp += (_, _) => { Sound.ToggleMute(); ShowVolume(); };
-        vb.MouseWheel += (_, e) => { if (Sound.Read() is { } v) Sound.Set(v.level + (e.Delta > 0 ? 2 : -2)); ShowVolume(); };
+        vb.MouseRightButtonUp += (_, _) => { Sound.ToggleMute(); ShowVolume(Sound.Read()); };
+        vb.MouseWheel += (_, e) => { if (Sound.Read() is { } v) Sound.Set(v.level + (e.Delta > 0 ? 2 : -2)); ShowVolume(Sound.Read()); };
 
         Border sb = null;
         shelfCount.Margin = new Thickness(8, 0, 0, 0);
@@ -64,7 +64,7 @@ sealed class BarView : Grid
         right.HorizontalAlignment = HorizontalAlignment.Right; right.Margin = new Thickness(0, 0, 10, 0);
         Children.Add(ground); Children.Add(middle); if (!only) Children.Add(right);
         LayoutUpdated += (_, _) => Report(others.Children.Cast<Border>().Concat(pinned.Children.Cast<Border>()), monitor, this);
-        ShowClock(); ShowBattery(); ShowVolume(); ShowTray(); ShowTools();
+        ShowClock(); ShowBattery(); if (!only) ShowVolume(Sound.Read()); ShowTray(); ShowTools();
     }
 
     /// <summary>A prateleira só aparece com arquivos nela.</summary>
@@ -94,9 +94,9 @@ sealed class BarView : Grid
         batIcon.Foreground = x.level <= 20 && !x.charging ? Look.Warn : Look.Fg;
     }
 
-    public void ShowVolume()
+    public void ShowVolume((int level, bool mute)? now)
     {
-        if (Sound.Read() is not { } v) return;
+        if (now is not { } v) return;
         volIcon.Text = v.mute || v.level == 0 ? "\uE74F" : v.level < 34 ? "\uE993" : v.level < 67 ? "\uE994" : "\uE995";
     }
 
@@ -332,14 +332,14 @@ sealed class PowerPanel : StackPanel
 /// <summary>Uma barra por monitor.</summary>
 sealed class BarWindow : Docked
 {
-    public readonly BarView View;
+    public readonly BarView View; readonly bool only; bool busy;
     protected override int Edge => 3;
     protected override int Thick => (int)Math.Round(BarView.H * scale);
     public override AppRow Row => View.Row;
 
     public BarWindow(IntPtr monitor, Native.RECT mon, double scale, Apps apps, int offset, bool only = false) : base(monitor, mon, scale, offset)
     {
-        Title = "Arquipelago barra";
+        this.only = only; Title = "Arquipelago barra";
         Left = mon.Left / scale; Top = (mon.Bottom - Thick + offset) / scale; Width = mon.Width / scale; Height = BarView.H;
         Content = View = new BarView(Width, Glass.Frost(Glass.Wallpaper(mon), Thick), monitor, apps, only)
         { OpenPanel = (p, from) => { double x = from.TranslatePoint(new Point(from.ActualWidth / 2, 0), this).X; p.OpenUp(Left + x, Top, Left, Left + Width); } };
@@ -347,7 +347,13 @@ sealed class BarWindow : Docked
     }
     protected override void Leave() => View.Row.Stop();
     public override void Repaint() => View.Frost = Glass.Frost(Glass.Wallpaper(mon), Thick);
-    public override void Pulse(bool slow) { View.ShowClock(); View.ShowVolume(); if (slow) View.ShowBattery(); }
+    public override void Pulse(bool slow)
+    {
+        if (only) return; // só os apps: relógio, som e bateria estão no painel
+        View.ShowClock(); if (slow) View.ShowBattery();
+        if (busy) return; busy = true;
+        Task.Run(Sound.Read).ContinueWith(t => Dispatcher.BeginInvoke(() => { busy = false; if (t.IsCompletedSuccessfully) View.ShowVolume(t.Result); }));
+    }
     public override void ShowTray() => View.ShowTray();
     public override void ShowTools() => View.ShowTools();
 

@@ -99,6 +99,9 @@ sealed class Apps
         try { if (new FileInfo(file) is { Exists: true, Length: > 500_000 }) File.Move(file, file + ".antigo", true); File.AppendAllText(file, $"{DateTime.Now:s} {what}\n"); } catch { }
     }
 
+    /// <summary>Devolve ao Windows a memória de um trabalho grande que já acabou. Leva uns centésimos de segundo.</summary>
+    public static void Tidy() { GC.Collect(2, GCCollectionMode.Aggressive, true, true); GC.WaitForPendingFinalizers(); GC.Collect(2, GCCollectionMode.Aggressive, true, true); }
+
     /// <summary>Programas ou jogos novos entraram na lista.</summary>
     public static event Action Renewed;
     /// <summary>Pede a releitura, no máximo uma por minuto.</summary>
@@ -121,7 +124,7 @@ sealed class Apps
     public bool Take(List<Entry> fresh)
     {
         if (fresh == null || fresh.Count == 0 || fresh.SequenceEqual(index)) return false;
-        index.Clear(); index.AddRange(fresh);
+        index.Clear(); index.AddRange(fresh); Icons.Forget();
         // Cada janela volta a procurar o seu programa; quem estava sem nome e ícone certos é refeito.
         keyOf.Clear(); foreach (var a in known.Values) a.Windows.Clear();
         foreach (var a in known.Values.Where(a => !a.Launch.StartsWith("shell:") && index.Any(e => e.Id.Equals(a.Key, StringComparison.OrdinalIgnoreCase))).ToList()) known.Remove(a.Key);
@@ -196,6 +199,8 @@ sealed class Apps
             if (!app.Windows.Contains(h)) app.Windows.Add(h);
             if (!running.Contains(app)) running.Add(app);
         }
+        // Programas fechados há tempo não ficam guardados para sempre.
+        if (known.Count > pins.Count + 40) foreach (var a in known.Values.Where(a => !a.Pinned && a.Windows.Count == 0).ToList()) known.Remove(a.Key);
         var list = pins.Select(p => Get(p, File.Exists(p) ? p : null)).ToList();
         foreach (var a in known.Values) a.Pinned = list.Contains(a);
         // Quem abriu primeiro fica primeiro, para os ícones não trocarem de lugar.

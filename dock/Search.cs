@@ -19,7 +19,6 @@ sealed class Search : Panel
 
     static readonly string UseFile = Path.Combine(Apps.Dir, "usados.json");
     static Dictionary<string, int> uses = Load();
-    static readonly Dictionary<string, ImageSource> icons = new();
     static readonly (string name, string uri)[] Settings =
     {
         ("Som", "sound"), ("Tela", "display"), ("Bluetooth e dispositivos", "bluetooth"), ("Wi-Fi", "network-wifi"), ("Rede e internet", "network"), ("Notificações", "notifications"),
@@ -152,12 +151,6 @@ sealed class Search : Panel
         t.Start();
     }
 
-    static ImageSource IconFor(string path)
-    {
-        if (icons.TryGetValue(path, out var i)) return i;
-        return icons[path] = Icons.Load(path);
-    }
-
     void Paint()
     {
         list.Children.Clear();
@@ -166,7 +159,7 @@ sealed class Search : Panel
             int k = n; var h = hits[n];
             var g = new Grid { Height = 36 };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) }); g.ColumnDefinitions.Add(new ColumnDefinition());
-            FrameworkElement pic = h.Glyph?.StartsWith("snap:") == true && h.Glyph.Split(':') is var z ? Look.Slot(double.Parse(z[1], CultureInfo.InvariantCulture), double.Parse(z[2], CultureInfo.InvariantCulture)) : h.Glyph != null ? Look.Glyph(h.Glyph, 18, Look.Accent) : new Image { Source = IconFor(h.IconPath), Width = 32, Height = 32 };
+            FrameworkElement pic = h.Glyph?.StartsWith("snap:") == true && h.Glyph.Split(':') is var z ? Look.Slot(double.Parse(z[1], CultureInfo.InvariantCulture), double.Parse(z[2], CultureInfo.InvariantCulture)) : h.Glyph != null ? Look.Glyph(h.Glyph, 18, Look.Accent) : new Image { Source = Icons.Load(h.IconPath), Width = 32, Height = 32 };
             if (pic is Image) RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
             pic.HorizontalAlignment = HorizontalAlignment.Left; if (h.Glyph != null) pic.Margin = new Thickness(h.Glyph.Length > 1 ? 4 : 7, 0, 0, 0);
             var title = Look.Label(k == at && sure ? "Enter de novo para confirmar: " + h.Title : h.Title, 14, true, k == at && sure ? Look.Warn : null); title.TextTrimming = TextTrimming.CharacterEllipsis;
